@@ -1,0 +1,6 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "src", "tests"],
+  "exclude": ["dist", "artefakt"],
+  "compilerOptions": { "allowJs": true, "checkJs": false, "types": ["astro/client"], "lib": ["ES2023", "DOM", "DOM.Iterable"] }
+}
