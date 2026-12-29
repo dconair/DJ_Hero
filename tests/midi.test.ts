@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { led, MidiDecoder, PROFILES } from '../src/lib/midi/profiles';
 
-const decode = (...bytes: number[]) => new MidiDecoder().decode(bytes);
+const decode = (...bytes: number[]) => new MidiDecoder('flx4').decode(bytes);
 
 describe('DDJ-FLX4 nach offizieller MIDI-Liste', () => {
   it.each([
@@ -37,6 +37,14 @@ describe('DDJ-FLX4 nach offizieller MIDI-Liste', () => {
     expect(decode(0x97, 0x10, 0x7f)).toBeNull();
     expect(decode(0xb6, 0x08, 0x40)).toBeNull();
     expect(decode(0xf8)).toBeNull();
+  });
+
+  it('startet den 4-Beat-Loop je Gerät mit der richtigen Taste', () => {
+    const loop = { type: 'button', deck: 1, control: 'loop', down: true };
+    expect(new MidiDecoder('ddj400').decode([0x90, 0x10, 0x7f])).toEqual(loop); // LOOP IN
+    expect(new MidiDecoder('ddj400').decode([0x90, 0x4d, 0x7f])).toBeNull(); // RELOOP/EXIT
+    expect(new MidiDecoder('flx4').decode([0x90, 0x4d, 0x7f])).toEqual(loop); // 4 BEAT/EXIT
+    expect(new MidiDecoder('flx4').decode([0x90, 0x10, 0x7f])).toBeNull();
   });
 
   it('erkennt beide Geräte am Portnamen', () => {

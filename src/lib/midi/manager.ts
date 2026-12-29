@@ -1,3 +1,4 @@
+import type { DeviceModel } from '../game/controls';
 import { led, MidiDecoder, PROFILES, type MidiAction, type Profile } from './profiles';
 
 export type MidiStatus =
@@ -5,7 +6,7 @@ export type MidiStatus =
   | { state: 'fehlt' } // Browser kann kein Web MIDI
   | { state: 'gesperrt' } // Freigabe verweigert oder Seite eingebettet
   | { state: 'wartet' } // Freigabe da, kein bekannter Controller
-  | { state: 'verbunden'; name: string; known: boolean };
+  | { state: 'verbunden'; name: string; model: DeviceModel | null };
 
 /** Hält die Verbindung zum Controller und meldet Aktionen samt Zeitstempel */
 export class MidiManager {
@@ -56,13 +57,14 @@ export class MidiManager {
     clearInterval(this.timer);
     this.input = input ?? null;
     this.profile = profile;
+    this.decoder = new MidiDecoder(profile?.id);
     if (!input) return this.set({ state: 'wartet' });
     this.output = outputs.find((o) => (profile ? profile.match.test(o.name ?? '') : o.name === input.name)) ?? null;
     input.onmidimessage = (e) => {
       const action = e.data && this.decoder.decode(e.data);
       if (action) this.onAction(action, e.timeStamp);
     };
-    this.set({ state: 'verbunden', name: profile?.name ?? input.name ?? 'Controller', known: !!profile });
+    this.set({ state: 'verbunden', name: profile?.name ?? input.name ?? 'Controller', model: profile?.id ?? null });
     for (const deck of [1, 2] as const) this.send(led.hotCueMode(deck));
     this.queryPositions();
     if (profile?.keepAlive && this.sysex) this.timer = setInterval(() => this.send(profile.keepAlive!), 200);

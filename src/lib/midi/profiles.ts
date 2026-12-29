@@ -1,4 +1,4 @@
-import type { DeckControl } from '../game/controls';
+import type { DeckControl, DeviceModel } from '../game/controls';
 
 /** Bedeutung einer eingehenden MIDI-Nachricht */
 export type MidiAction =
@@ -8,7 +8,7 @@ export type MidiAction =
   | { type: 'browse'; ticks: number };
 
 export interface Profile {
-  id: 'flx4' | 'ddj400';
+  id: DeviceModel;
   name: string;
   match: RegExp;
   /** SysEx, mit dem das Gerät alle Reglerstellungen meldet. Inoffiziell, aber an Hardware belegt. */
@@ -32,15 +32,22 @@ export const PROFILES: Profile[] = [
 
 const DECK_NOTES: Record<number, Extract<MidiAction, { type: 'button' }>['control']> = {
   0x0b: 'play', 0x0c: 'cue', 0x58: 'sync', 0x3f: 'shift', 0x36: 'touch',
-  0x4d: 'loop', 0x51: 'halve', 0x53: 'double', 0x54: 'headphone',
+  0x51: 'halve', 0x53: 'double', 0x54: 'headphone',
 };
 const DECK_VALUES: Record<number, Extract<MidiAction, { type: 'value' }>['control']> = {
   0x00: 'tempo', 0x07: 'high', 0x0b: 'mid', 0x0f: 'low', 0x13: 'fader',
 };
 
+/**
+ * 4-Beat-Loop: Der FLX4 hat eine eigene Taste (0x4D). Beim DDJ-400 hält man LOOP IN gedrückt.
+ * Gewertet wird dort schon das Drücken (0x10), weil ab da die Schleife zählt.
+ */
+const LOOP_NOTE: Record<DeviceModel, number> = { flx4: 0x4d, ddj400: 0x10 };
+
 /** Übersetzt Rohdaten in Aktionen. Hält MSB-Werte, weil Regler mit 14 Bit in zwei Nachrichten kommen. */
 export class MidiDecoder {
   private msb = new Map<number, number>();
+  constructor(private model: DeviceModel = 'ddj400') {}
 
   decode(data: ArrayLike<number>): MidiAction | null {
     const status = data[0] ?? 0;
@@ -52,7 +59,7 @@ export class MidiDecoder {
     if (kind === 0x90 || kind === 0x80) {
       const down = kind === 0x90 && d2 > 0;
       if (channel <= 1) {
-        const control = DECK_NOTES[d1];
+        const control = d1 === LOOP_NOTE[this.model] ? 'loop' : DECK_NOTES[d1];
         return control ? { type: 'button', deck: (channel + 1) as 1 | 2, control, down } : null;
       }
       // Pads im Hot-Cue-Modus: Deck 1 auf Kanal 8, Deck 2 auf Kanal 10
