@@ -1,0 +1,34 @@
+---
+import '../styles/app.css';
+---
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Auf die Eins</title>
+    <meta name="claude:search" content="Lernspiel fürs DJing mit Notenbahn im Stil von Guitar Hero. Man übt Übergänge wie Bass-Swap, Filter-Fahrt und Drop-Swap auf zwei Decks, bekommt eine Wertung mit genauer Fehlerstelle und baut eigene Sets. Kräftige Farbflächen, die Farbe des laufenden Tracks füllt den Bildschirm. Auch: DJ-Trainer, DJ Hero, Übergänge lernen." />
+    <meta name="description" content="Übergänge lernen wie in einem Rhythmusspiel, mit Tastatur, Touch oder DJ-Controller." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23FF8A3D' d='M0 0h16v32H0z'/%3E%3Cpath fill='%238FC1FF' d='M16 0h16v32H16z'/%3E%3Cpath d='M11 9l7-4v22h-6V13l-3 1z'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="#lernen">Auf die Eins</a>
+      <nav aria-label="Bereiche">
+        <a href="#lernen">Lernen</a>
+        <a href="#mixen">Mixen</a>
+        <a href="#set">Set</a>
+        <a href="#songs">Songs</a>
+        <a href="#controller">Controller</a>
+      </nav>
+    </header>
+    <div id="app"><p class="boot">Lädt</p></div>
+    <script>
+      import { App } from '../lib/app';
+      const app = new App(document.querySelector<HTMLElement>('#app')!);
+      (globalThis as { __app?: App }).__app = app;
+      void app.start();
+    </script>
+  </body>
+</html>

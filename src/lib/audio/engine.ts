@@ -38,6 +38,8 @@ export class Engine {
   private master!: GainNode;
   /** true, wenn das Ausgabegerät vier Kanäle anbietet (Vorhören über 3/4) */
   hasCueOutput = false;
+  /** Manueller Ausgleich in Sekunden, etwa für Bluetooth-Lautsprecher */
+  offset = 0;
 
   private constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 });
@@ -215,6 +217,10 @@ export class Engine {
    * Darauf bezieht sich jede Bewertung, sonst würde die Ausgabelatenz bestraft.
    */
   heardAt(performanceTime = performance.now()) {
+    return this.outputTime(performanceTime) - this.offset;
+  }
+
+  private outputTime(performanceTime: number) {
     const { ctx } = this;
     const stamp = ctx.getOutputTimestamp?.();
     if (stamp?.contextTime && stamp.performanceTime) {

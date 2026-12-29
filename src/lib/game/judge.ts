@@ -365,7 +365,15 @@ export class Judge {
         tip: drift > 40 ? 'Der Abstand wächst: Das Tempo stimmt nicht. Erst den Tempofader korrigieren.' : 'Der Abstand bleibt gleich: Das Tempo passt. Mit dem Jogwheel kurz anschieben.',
       });
     }
-    if (clash >= 3) list.push({ beat: this.bassClash[0]!, loss: Math.min(1, clash / 12), title: `${Math.round(clash)} Beats lang zwei Bässe`, tip: 'Immer nur ein LOW-Regler darf offen sein. Dreh den alten zu, bevor der neue aufgeht.' });
+    // Hing der Fader, sind zwei Bässe nur die Folge davon und kein eigener Fehler
+    const stuck = this.moves.some((m) => m.move.quick && m.offsetMs === null && /fader$/.test(m.move.lane));
+    if (clash >= 3 && !stuck) {
+      const eq = this.chart.lanes.some((l) => l.endsWith('.low'));
+      list.push({
+        beat: this.bassClash[0]!, loss: Math.min(1, clash / 12), title: `${Math.round(clash)} Beats lang zwei Bässe`,
+        tip: eq ? 'Immer nur ein LOW-Regler darf offen sein. Dreh den alten zu, bevor der neue aufgeht.' : 'Der alte Track war noch laut, als der neue schon voll lief. Zieh ihn früher raus.',
+      });
+    }
     if (gap >= 1) list.push({ beat: this.silence[0]!, loss: Math.min(1, gap / 4), title: `${Math.round(gap)} Beats Stille`, tip: 'Der neue Fader muss offen sein, bevor der alte zu ist.' });
     return list.sort((a, b) => b.loss - a.loss);
   }

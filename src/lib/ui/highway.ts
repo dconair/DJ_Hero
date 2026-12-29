@@ -254,23 +254,20 @@ export class Highway {
     const width = plate.strip - 6;
     const waiting = real === null;
     ctx.globalAlpha = waiting ? 0.28 : 1;
-    const first = Math.floor((now - BEHIND) * perBeat);
-    const last = Math.ceil((now + AHEAD) * perBeat);
-    const every = this.view === 'gekippt' ? 2 : 1;
-    for (const [band, color, scale] of [[wave.mid, 'rgba(0,0,0,.34)', 1], [wave.low, INK, 0.82], [wave.high, PAPER, 0.3]] as const) {
+    // Wartet das Deck noch, beginnt die Wellenform erst am Cue-Punkt
+    const first = Math.max(0, Math.floor((now - BEHIND) * perBeat), waiting ? Math.round(segment.trackBeat * perBeat) : 0);
+    const last = Math.min(wave.low.length - 1, Math.ceil((now + AHEAD) * perBeat));
+    if (last <= first) return void (ctx.globalAlpha = 1);
+    for (const [band, color, scale] of [[wave.mid, 'rgba(0,0,0,.28)', 1], [wave.low, INK, 0.86]] as const) {
       ctx.fillStyle = color;
       ctx.beginPath();
-      for (let i = first; i < last; i += every) {
-        const d = i / perBeat - now;
-        // Wartet das Deck noch, beginnt die Wellenform erst am Cue-Punkt
-        if (i < 0 || i >= band.length || (waiting && i / perBeat < segment.trackBeat)) continue;
+      ctx.moveTo(...this.p(x, first / perBeat - now));
+      for (let i = first; i <= last; i++) {
         const v = (band[i]! / 255) * width * scale;
-        if (v < 0.6) continue;
-        const [ax, ay] = this.p(x, d);
-        const [bx, by] = this.p(x + side * v, d + (0.82 * every) / perBeat);
-        const [, cy] = this.p(x, d + (0.82 * every) / perBeat);
-        ctx.rect(Math.min(ax, bx), Math.min(by, cy), Math.abs(bx - ax), Math.max(1, ay - cy));
+        ctx.lineTo(...this.p(x + side * v, i / perBeat - now));
       }
+      ctx.lineTo(...this.p(x, last / perBeat - now));
+      ctx.closePath();
       ctx.fill();
     }
     ctx.globalAlpha = waiting ? 0.45 : 1;

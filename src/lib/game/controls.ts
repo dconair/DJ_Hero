@@ -46,7 +46,7 @@ export const CONTROLS: Record<DeckControl | 'crossfader', ControlInfo> = {
   pad2: { name: 'Pad 2', device: 'HOT CUE 2', shape: 'pad' },
   pad3: { name: 'Pad 3', device: 'HOT CUE 3', shape: 'pad' },
   pad4: { name: 'Pad 4', device: 'HOT CUE 4', shape: 'pad' },
-  fader: { name: 'Lautstärke', device: 'Kanalfader', shape: 'fader' },
+  fader: { name: 'Fader', device: 'Kanalfader', shape: 'fader' },
   filter: { name: 'Filter', device: 'FILTER', flx4: 'CFX', shape: 'poti', center: true },
   low: { name: 'Bass', device: 'LOW', shape: 'poti', center: true },
   mid: { name: 'Mitten', device: 'MID', shape: 'poti', center: true },

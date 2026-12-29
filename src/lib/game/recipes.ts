@@ -48,7 +48,7 @@ const move = (role: Role, control: DeckControl, at: number, dur: number, to: Tar
 
 export const RECIPES: Recipe[] = [
   {
-    id: 'eins', name: 'Auf die Eins', level: 1,
+    id: 'eins', name: 'Der Start', level: 1,
     what: 'Du startest den zweiten Track genau auf der ersten Zählzeit.',
     why: 'Clubmusik denkt in Blöcken aus 8 Takten. Startet der neue Track auf der Eins eines Blocks, laufen beide Songs in derselben Phase.',
     when: 'Grundlage für alles andere.',

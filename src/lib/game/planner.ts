@@ -52,7 +52,6 @@ export function suggest(out: TrackInfo, into: TrackInfo): Suggestion[] {
         why.push('Die Tonarten reiben sich, wenn beide länger zusammen laufen.');
       } else if (key) {
         fit += 0.15;
-        why.push(`${KEY_TEXT[key]}, beide dürfen lange zusammen laufen.`);
       }
       if (longMix) fit += 0.1;
       else if (recipe.outAt.anchor === 'outro' && recipe.id !== 'loopout') {
@@ -64,8 +63,7 @@ export function suggest(out: TrackInfo, into: TrackInfo): Suggestion[] {
       why.push('Kurzer Wechsel, darum stören Tempo und Tonart nicht.');
     }
     if (recipe.inAt.anchor === 'drop') {
-      if (drops) why.push('Beide Tracks haben einen klaren Drop.');
-      else {
+      if (!drops) {
         fit -= 0.4;
         why.push('Es fehlt ein erkannter Drop.');
       }

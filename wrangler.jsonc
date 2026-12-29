@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "auf-die-eins",
+  "compatibility_date": "2026-12-01",
+  // Reine Static-Assets-Auslieferung, noch kein Worker-Code
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
+}

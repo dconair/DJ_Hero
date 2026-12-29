@@ -30,8 +30,9 @@ interface Recipe {
   mix: { bass: number; chords: number; lead: number; pad: number };
 }
 
-const HOUSE_FORM: [SectionKind, number][] = [
-  ['intro', 16], ['groove', 16], ['break', 8], ['build', 8], ['drop', 16], ['outro', 16],
+/** Aufbau in Takten: Groove, Break und Drop variieren, Intro und Outro bleiben zum Mixen lang */
+const form = (groove: number, pause: number, drop: number): [SectionKind, number][] => [
+  ['intro', 16], ['groove', groove], ['break', pause], ['build', 8], ['drop', drop], ['outro', 16],
 ];
 
 /**
@@ -41,7 +42,7 @@ const HOUSE_FORM: [SectionKind, number][] = [
 const RECIPES: Recipe[] = [
   {
     info: { id: 'kellertreppe', title: 'Kellertreppe', subtitle: 'Deep House', bpm: 122, camelot: '8A', color: '#FF8A3D' },
-    form: HOUSE_FORM,
+    form: form(16, 16, 16),
     root: 33,
     kick: { top: 170, base: 47, decay: 0.12, drive: 1.6, click: 0.12 },
     clapBright: 0.2, hatTone: 7200, swing: 0.16,
@@ -56,7 +57,7 @@ const RECIPES: Recipe[] = [
   },
   {
     info: { id: 'seitenlicht', title: 'Seitenlicht', subtitle: 'House', bpm: 124, camelot: '9A', color: '#FFD02E' },
-    form: HOUSE_FORM,
+    form: form(24, 8, 16),
     root: 28,
     kick: { top: 190, base: 49, decay: 0.11, drive: 1.8, click: 0.18 },
     clapBright: 0.6, hatTone: 8000, swing: 0.1,
@@ -71,7 +72,7 @@ const RECIPES: Recipe[] = [
   },
   {
     info: { id: 'hinterhof', title: 'Hinterhof', subtitle: 'Tech House', bpm: 126, camelot: '8A', color: '#8FC1FF' },
-    form: HOUSE_FORM,
+    form: form(16, 8, 16),
     root: 33,
     kick: { top: 210, base: 50, decay: 0.1, drive: 2.2, click: 0.25 },
     clapBright: 0.9, hatTone: 8800, swing: 0.2,
@@ -86,7 +87,7 @@ const RECIPES: Recipe[] = [
   },
   {
     info: { id: 'waschkueche', title: 'Waschküche', subtitle: 'Acid House', bpm: 127, camelot: '7A', color: '#4FD1B8' },
-    form: HOUSE_FORM,
+    form: form(16, 8, 24),
     root: 26,
     kick: { top: 200, base: 49, decay: 0.11, drive: 2, click: 0.2 },
     clapBright: 0.7, hatTone: 8400, swing: 0.06,
@@ -101,7 +102,7 @@ const RECIPES: Recipe[] = [
   },
   {
     info: { id: 'umspannwerk', title: 'Umspannwerk', subtitle: 'Techno', bpm: 130, camelot: '8A', color: '#C9C2B4' },
-    form: HOUSE_FORM,
+    form: form(32, 8, 16),
     root: 33,
     kick: { top: 150, base: 46, decay: 0.15, drive: 3, click: 0.1 },
     clapBright: 0.1, hatTone: 9200, swing: 0,
@@ -116,7 +117,7 @@ const RECIPES: Recipe[] = [
   },
   {
     info: { id: 'nachtbus', title: 'Nachtbus', subtitle: 'Melodic House', bpm: 124, camelot: '5A', color: '#F59AC1' },
-    form: HOUSE_FORM,
+    form: form(16, 16, 24),
     root: 24,
     kick: { top: 180, base: 48, decay: 0.12, drive: 1.7, click: 0.15 },
     clapBright: 0.4, hatTone: 7600, swing: 0.04,
@@ -131,10 +132,10 @@ const RECIPES: Recipe[] = [
   },
 ];
 
-function buildSections(form: Recipe['form']): Section[] {
+function buildSections(parts: Recipe['form']): Section[] {
   const energy: Record<SectionKind, number> = { intro: 0.45, groove: 0.8, break: 0.35, build: 0.6, drop: 1, outro: 0.5 };
   let startBar = 0;
-  return form.map(([kind, bars]) => {
+  return parts.map(([kind, bars]) => {
     const section: Section = {
       kind, startBar, bars,
       drums: kind !== 'break' && kind !== 'build',
