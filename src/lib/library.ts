@@ -131,6 +131,7 @@ export class Library {
   async correct(id: string, change: Partial<Pick<TrackInfo, 'bpm' | 'firstBeat' | 'camelot' | 'title'>>) {
     const info = this.get(id);
     if (!info) return;
+    if (change.bpm && info.origin === 'double') info.seconds = ((info.seconds - info.firstBeat - 1.5) * info.bpm) / change.bpm + info.firstBeat + 1.5;
     Object.assign(info, change);
     this.audio.delete(id);
     await this.save(info);

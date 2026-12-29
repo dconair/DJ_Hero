@@ -1,4 +1,4 @@
-import type { DeviceModel } from '../game/controls';
+import { splitControl, type ControlId, type DeviceModel } from '../game/controls';
 import { led, MidiDecoder, PROFILES, type MidiAction, type Profile } from './profiles';
 
 export type MidiStatus =
@@ -73,6 +73,15 @@ export class MidiManager {
   /** Fragt alle Reglerstellungen ab. Die Antwort kommt als normale Reglerbewegung. */
   queryPositions() {
     if (this.profile && this.sysex) this.send(this.profile.query);
+  }
+
+  /** Leuchtet auf, sobald eine Taste gleich dran ist */
+  light(lane: ControlId, on: boolean) {
+    const { deck, control } = splitControl(lane);
+    if (!deck || !this.profile) return;
+    if (control === 'play') this.send(led.play(deck, on));
+    else if (control === 'loop') this.send(led.loop(deck, on, this.profile.id));
+    else if (control.startsWith('pad')) this.send(led.pad(deck, Number(control.slice(3)), on));
   }
 
   send(message: number[]) {

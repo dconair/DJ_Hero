@@ -58,5 +58,6 @@ describe('DDJ-FLX4 nach offizieller MIDI-Liste', () => {
     expect(led.play(1, true)).toEqual([0x90, 0x0b, 0x7f]);
     expect(led.play(2, false)).toEqual([0x91, 0x0b, 0x00]);
     expect(led.pad(2, 1, true)).toEqual([0x99, 0x00, 0x7f]);
+    expect(led.loop(1, true, 'ddj400')).toEqual([0x90, 0x10, 0x7f]);
   });
 });

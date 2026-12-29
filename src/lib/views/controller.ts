@@ -7,7 +7,7 @@ import { deviceSvg, updateDevice } from '../ui/device';
 const TEXT: Record<MidiStatus['state'], (s: MidiStatus) => string> = {
   aus: () => 'Schließ den Controller per USB an und erlaube den Zugriff auf MIDI-Geräte.',
   fehlt: () => 'Dieser Browser kann keine Controller ansprechen. Nimm Chrome oder Edge am Computer. Safari, iPhone und iPad können es nicht.',
-  gesperrt: () => 'Der Zugriff ist blockiert. Öffne die App in einem eigenen Tab und erlaube MIDI in den Seiteneinstellungen des Browsers.',
+  gesperrt: () => 'Der Zugriff ist gesperrt. In einer eingebetteten Vorschau geht das grundsätzlich nicht. In einem eigenen Tab erlaubst du MIDI in den Seiteneinstellungen des Browsers.',
   wartet: () => 'Zugriff erlaubt, aber kein Controller gefunden. Prüf das USB-Kabel und schließ rekordbox, falls es läuft.',
   verbunden: (s) => (s.state === 'verbunden' ? `${s.name} ist verbunden. Beweg einen Regler, er leuchtet in der Zeichnung auf.` : ''),
 };

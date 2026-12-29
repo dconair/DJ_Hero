@@ -139,6 +139,14 @@ describe('Bewertung', () => {
     expect(at('normal')).toBeGreaterThan(at('streng'));
   });
 
+  it('warnt live, solange ein Regler nach der Bewegung falsch stehen bleibt', () => {
+    const chart = single('blend');
+    const judge = new Judge(chart, makeClock(chart), 'normal');
+    const after = chart.transitions[0]!.beat + 40;
+    expect(judge.liveGrade('2.fader', after, 0)).toBe('daneben');
+    expect(judge.liveGrade('2.fader', after, 1)).toBeNull();
+  });
+
   it('nimmt jeden Druck höchstens einmal an', () => {
     const chart = single('cuedrum');
     const judge = new Judge(chart, makeClock(chart), 'normal');

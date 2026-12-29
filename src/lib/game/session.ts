@@ -148,7 +148,7 @@ export class Session {
     const soon = this.audioBeat(this.engine.ctx.currentTime + LOOKAHEAD);
     while (this.pending.length && this.pending[0]!.beat <= soon) {
       const job = this.pending.shift()!;
-      job.run(Math.max(this.engine.ctx.currentTime, this.timeOf(job.beat)));
+      job.run(this.timeOf(job.beat));
     }
     const beat = this.beat();
     if (this.bot) {
@@ -204,10 +204,8 @@ export class Session {
       engine.tempo(deck, this.rate(segment, beat));
       // Mit Quantize rastet der Start auf den nächsten Beat, ganze Beats Versatz bleiben hörbar
       const startBeat = this.quantize ? segment.beat + Math.round(beat - segment.beat) : beat;
-      const startTime = this.timeOf(startBeat);
-      const cue = beatToSeconds(segment.track, segment.trackBeat);
-      if (startTime >= now) engine.play(deck, cue, startTime);
-      else engine.play(deck, cue + (now - startTime) * this.rate(segment, beat));
+      // Liegt der Zeitpunkt schon zurück, holt der Kernel die Verspätung samplegenau auf
+      engine.play(deck, beatToSeconds(segment.track, segment.trackBeat), this.timeOf(startBeat));
       return;
     }
     const run = this.decks[deck];

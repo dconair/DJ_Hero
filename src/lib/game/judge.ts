@@ -186,10 +186,14 @@ export class Judge {
     this.listen({ lane: m.lane, grade: result.grade, offsetMs: result.offsetMs, beat: m.beat + m.dur });
   }
 
-  /** Aktuelle Güte eines laufenden Reglerwegs für die Live-Anzeige */
+  /** Aktuelle Güte einer Reglerstellung für die Live-Anzeige, auch zwischen den Bewegungen */
   liveGrade(lane: ControlId, beat: number, value: number): Grade | null {
-    const m = this.chart.moves.find((x) => x.lane === lane && !x.quick && beat >= x.beat && beat <= x.beat + x.dur);
-    return m ? grade(value - targetAt(this.chart, lane, beat), PATH_WINDOWS, this.k) : null;
+    const off = value - targetAt(this.chart, lane, beat);
+    const moves = this.chart.moves.filter((m) => m.lane === lane);
+    if (moves.some((m) => !m.quick && beat >= m.beat && beat <= m.beat + m.dur)) return grade(off, PATH_WINDOWS, this.k);
+    // Rund um einen schnellen Griff darf der Regler unterwegs sein
+    if (moves.some((m) => m.quick && Math.abs(beat - m.beat - m.dur / 2) < 1.5)) return null;
+    return Math.abs(off) > 0.2 * this.k ? 'daneben' : null;
   }
 
   /**

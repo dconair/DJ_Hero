@@ -45,22 +45,44 @@ export interface DeckNode {
   state: KernelState;
 }
 
-export async function createDeckNode(ctx: AudioContext): Promise<DeckNode> {
-  const idle: KernelState = { frame: 0, pos: 0, rate: 0, playing: false, looping: false };
-  if (await loadWorklet(ctx)) {
-    const node = new AudioWorkletNode(ctx, 'deck', { numberOfInputs: 0, outputChannelCount: [2] });
-    const deck: DeckNode = { output: node, state: idle, send: (c) => node.port.postMessage(c) };
-    node.port.onmessage = (e: MessageEvent<KernelState>) => (deck.state = e.data);
-    return deck;
-  }
-  // Ersatz ohne Worklet: gleicher Kernel im Haupt-Thread
-  const kernel = new DeckKernel(ctx.sampleRate);
-  const node = ctx.createScriptProcessor(1024, 0, 2);
-  const deck: DeckNode = { output: node, state: idle, send: (c) => kernel.push(c) };
-  node.onaudioprocess = (e) => {
-    const frame = Math.round(e.playbackTime * ctx.sampleRate);
-    kernel.process(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1), frame);
-    deck.state = kernel.state(frame + 1024);
-  };
+const idle: KernelState = { frame: 0, pos: 0, rate: 0, playing: false, looping: false };
+
+function workletDeck(ctx: AudioContext): DeckNode {
+  const node = new AudioWorkletNode(ctx, 'deck', { numberOfInputs: 0, outputChannelCount: [2] });
+  const deck: DeckNode = { output: node, state: idle, send: (c) => node.port.postMessage(c) };
+  node.port.onmessage = (e: MessageEvent<KernelState>) => (deck.state = e.data);
   return deck;
+}
+
+/**
+ * Ersatz ohne Worklet: gleicher Kernel im Haupt-Thread. Beide Decks teilen sich einen Block
+ * und einen eigenen Frame-Zähler, weil `playbackTime` in Chrome um einige Millisekunden schwankt.
+ */
+function scriptDecks(ctx: AudioContext): [DeckNode, DeckNode] {
+  const size = 1024;
+  const node = ctx.createScriptProcessor(size, 0, 4);
+  const split = ctx.createChannelSplitter(4);
+  node.connect(split);
+  const kernels = [new DeckKernel(ctx.sampleRate), new DeckKernel(ctx.sampleRate)] as const;
+  const decks = kernels.map((kernel, i): DeckNode => {
+    const output = ctx.createChannelMerger(2);
+    split.connect(output, i * 2, 0);
+    split.connect(output, i * 2 + 1, 1);
+    return { output, state: idle, send: (c) => kernel.push(c) };
+  }) as [DeckNode, DeckNode];
+  let frame = -1;
+  node.onaudioprocess = (e) => {
+    const reported = Math.round(e.playbackTime * ctx.sampleRate);
+    if (frame < 0 || Math.abs(reported - frame) > size * 4) frame = reported;
+    kernels.forEach((kernel, i) => {
+      kernel.process(e.outputBuffer.getChannelData(i * 2), e.outputBuffer.getChannelData(i * 2 + 1), frame);
+      decks[i]!.state = kernel.state(frame + size);
+    });
+    frame += size;
+  };
+  return decks;
+}
+
+export async function createDecks(ctx: AudioContext): Promise<[DeckNode, DeckNode]> {
+  return (await loadWorklet(ctx)) ? [workletDeck(ctx), workletDeck(ctx)] : scriptDecks(ctx);
 }

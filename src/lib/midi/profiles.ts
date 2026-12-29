@@ -107,6 +107,7 @@ export const led = {
   cue: (deck: 1 | 2, on: boolean) => [0x8f + deck, 0x0c, on ? 0x7f : 0],
   sync: (deck: 1 | 2, on: boolean) => [0x8f + deck, 0x58, on ? 0x7f : 0],
   pad: (deck: 1 | 2, pad: number, on: boolean) => [deck === 1 ? 0x97 : 0x99, pad - 1, on ? 0x7f : 0],
+  loop: (deck: 1 | 2, on: boolean, model: DeviceModel) => [0x8f + deck, LOOP_NOTE[model], on ? 0x7f : 0],
   /** Der FLX4 wechselt den Pad-Modus erst, wenn der Rechner die LED der Modustaste setzt */
   hotCueMode: (deck: 1 | 2) => [0x8f + deck, 0x1b, 0x7f],
 };

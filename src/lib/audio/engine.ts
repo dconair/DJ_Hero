@@ -1,5 +1,5 @@
 import type { TrackAudio } from '../music/types';
-import { createDeckNode, type DeckNode } from './deck-node';
+import { createDecks, type DeckNode } from './deck-node';
 
 export type DeckId = 1 | 2;
 export type ChannelParam = 'low' | 'mid' | 'high' | 'filter' | 'fader';
@@ -20,6 +20,8 @@ interface Channel {
 }
 
 const SMOOTH = 0.006;
+/** Web Audio erwartet Q bei Hoch- und Tiefpass in dB. -3 dB ist Butterworth, zwei in Reihe ergeben eine flache Weiche. */
+const BUTTERWORTH = -3.0103;
 
 /** EQ wie am Gerät: links ganz raus, 12 Uhr neutral, rechts +6 dB */
 export const eqGain = (v: number) => (v <= 0.5 ? (v * 2) ** 2 : 1 + (v - 0.5) * 2);
@@ -53,7 +55,7 @@ export class Engine {
 
   private async build() {
     const { ctx } = this;
-    const decks = await Promise.all([createDeckNode(ctx), createDeckNode(ctx)]);
+    const decks = await createDecks(ctx);
     this.master = ctx.createGain();
     this.master.gain.value = 0.8;
     const limiter = ctx.createDynamicsCompressor();
@@ -88,7 +90,7 @@ export class Engine {
 
   private buildChannel(deck: DeckNode, cueBus: AudioNode): Channel {
     const { ctx } = this;
-    const biquad = (type: BiquadFilterType, frequency: number, q = Math.SQRT1_2) =>
+    const biquad = (type: BiquadFilterType, frequency: number, q = BUTTERWORTH) =>
       new BiquadFilterNode(ctx, { type, frequency, Q: q });
     const chain = (...nodes: AudioNode[]) => nodes.reduce((a, b) => (a.connect(b), b));
     const [low, mid, high] = [ctx.createGain(), ctx.createGain(), ctx.createGain()] as const;
@@ -96,8 +98,8 @@ export class Engine {
     chain(deck.output, biquad('lowpass', 210), biquad('lowpass', 210), low);
     chain(deck.output, biquad('highpass', 210), biquad('highpass', 210), biquad('lowpass', 2500), biquad('lowpass', 2500), mid);
     chain(deck.output, biquad('highpass', 2500), biquad('highpass', 2500), high);
-    const lowpass = biquad('lowpass', 20000, 0.9);
-    const highpass = biquad('highpass', 10, 0.9);
+    const lowpass = biquad('lowpass', 20000);
+    const highpass = biquad('highpass', 10);
     for (const band of [low, mid, high]) band.connect(lowpass);
     lowpass.connect(highpass);
     const fader = ctx.createGain();
@@ -169,7 +171,7 @@ export class Engine {
       const amount = Math.abs(value - 0.5) < 0.03 ? 0 : (value - 0.5) * 2;
       c.lowpass.frequency.setTargetAtTime(amount < 0 ? 20000 * (110 / 20000) ** -amount : 20000, now, SMOOTH);
       c.highpass.frequency.setTargetAtTime(amount > 0 ? 20 * (6500 / 20) ** amount : 10, now, SMOOTH);
-      const q = 0.9 + Math.abs(amount) * 1.6;
+      const q = BUTTERWORTH + Math.abs(amount) * 9; // zum Rand hin leicht resonant, wie am Gerät
       c.lowpass.Q.setTargetAtTime(q, now, SMOOTH);
       c.highpass.Q.setTargetAtTime(q, now, SMOOTH);
     } else c[param].gain.setTargetAtTime(eqGain(value), now, SMOOTH);

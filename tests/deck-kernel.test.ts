@@ -27,6 +27,17 @@ describe('Deck-Kernel', () => {
     expect(k.pos).toBeCloseTo(1400, 5);
   });
 
+  it('holt einen zu spät angekommenen Start samplegenau auf', () => {
+    const [pünktlich, spät] = [deck(), deck()];
+    for (const k of [pünktlich, spät]) k.push({ type: 'tempo', value: 1.02 });
+    pünktlich.push({ type: 'play', pos: 1, at: 100 });
+    run(pünktlich, 500);
+    run(spät, 260);
+    spät.push({ type: 'play', pos: 1, at: 100 });
+    run(spät, 240, 260);
+    expect(spät.pos).toBeCloseTo(pünktlich.pos, 6);
+  });
+
   it('läuft mit geändertem Tempo entsprechend schneller', () => {
     const k = deck();
     k.push({ type: 'tempo', value: 1.05 });

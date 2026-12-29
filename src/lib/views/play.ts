@@ -48,7 +48,7 @@ export const playView: View = (root, app) => {
           const { control } = splitControl(lane);
           const tap = isTapLane(lane);
           const keys = KEYS[i]?.[2];
-          const inner = `${glyph(lane)}<span><strong>${esc(laneLabel(lane))}</strong><small>${esc(deviceName(control, a.settings.device)).replace('/', '/<wbr>')}</small>${keys && !a.connected ? `<kbd>${tap ? keys[0] : `${keys[0]} ${keys[1]}`}</kbd>` : ''}</span>`;
+          const inner = `${glyph(lane)}<span><strong>${esc(laneLabel(lane)).replace(/ (?=\d)/, '&nbsp;')}</strong><small>${esc(deviceName(control, a.settings.device)).replace('/', '/<wbr>')}</small>${keys && !a.connected ? `<kbd>${tap ? keys[0] : `${keys[0]} ${keys[1]}`}</kbd>` : ''}</span>`;
           return `<div class="lane" data-lane="${lane}">${tap
             ? `<button class="foot" type="button">${inner}</button>`
             : `<div class="foot" role="slider" tabindex="0" aria-label="${esc(laneLabel(lane))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">${inner}</div>`}</div>`;
@@ -165,6 +165,16 @@ export const playView: View = (root, app) => {
       if (!alive) return;
       const beat = s.beat();
       moveKeys();
+      if (a.connected && !a.demo) {
+        for (const lane of chart.lanes) {
+          if (!isTapLane(lane)) continue;
+          const soon = chart.taps.some((t) => t.lane === lane && t.beat - beat < 4 && t.beat - beat > -0.2);
+          if (soon === lit.has(lane)) continue;
+          if (soon) lit.add(lane);
+          else lit.delete(lane);
+          a.midi.light(lane, soon);
+        }
+      }
       const trackBeats = { 1: s.trackBeat(1), 2: s.trackBeat(2) };
       const loud = (deck: DeckId) => (trackBeats[deck] === null ? 0 : faderGain(s.values[`${deck}.fader`] ?? 1) * crossGain(s.values.crossfader ?? 0.5, deck));
       const [l1, l2] = [loud(1), loud(2)];
@@ -184,6 +194,7 @@ export const playView: View = (root, app) => {
         if (!isTapLane(lane)) foot.setAttribute('aria-valuenow', String(Math.round(v * 100)));
       }
     };
+    const lit = new Set<ControlId>();
     let share = 0;
     let hype = 0.35;
     let spinBack = 0;
@@ -364,6 +375,7 @@ export const playView: View = (root, app) => {
       session?.stop();
       watcher.disconnect();
       scene?.dispose();
+      for (const lane of lit) a.midi.light(lane, false);
       removeEventListener('keydown', down);
       removeEventListener('keyup', up);
       removeEventListener('blur', blur);

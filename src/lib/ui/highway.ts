@@ -28,7 +28,6 @@ const ALARM_BRIGHT = '#FF5A3D';
 export class Highway {
   private ctx: CanvasRenderingContext2D;
   private w = 0;
-  private h = 0;
   private top = 0;
   private popups: Popup[] = [];
   private sparks: Spark[] = [];
@@ -63,7 +62,6 @@ export class Highway {
     this.canvas.height = Math.round(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.w = w;
-    this.h = h;
     this.top = top;
     const n = this.chart.lanes.length;
     const strip = w < 720 ? 28 : Math.min(this.flat ? 150 : 105, w * 0.09);
@@ -98,7 +96,7 @@ export class Highway {
   /** Bahn-Koordinate in Bildpunkte. `d` sind Beats bis zur Trefferlinie, `lift` Höhe über der Platte. */
   private p(x: number, d: number, lift = 0): [number, number] {
     const { hit } = this.plate;
-    if (this.flat) return [x, hit - d * (d >= 0 ? (hit - this.top) / AHEAD : (this.h - hit) / BEHIND)];
+    if (this.flat) return [x, hit - (d * (hit - this.top)) / AHEAD];
     const g = this.g!;
     return polar(g, x - g.recX, d * g.turn, lift);
   }
@@ -139,7 +137,7 @@ export class Highway {
     const { beat } = state;
     const right = plate.left + plate.width;
     const laneWidth = plate.width / chart.lanes.length;
-    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
     // Untergrund der Bahnen: auf der Platte abgedunkelt, damit Reflexe nie die Noten stören
     this.polygon([...this.arc(plate.left, -BEHIND, AHEAD), ...this.arc(right, AHEAD, -BEHIND)], flat ? '#fff' : 'rgba(0,0,0,.6)');
@@ -202,7 +200,7 @@ export class Highway {
 
   /** Tonarm: Seine Nadel sitzt genau auf der Trefferlinie, dort wird die Platte gelesen */
   private tonearm(state: HighwayState) {
-    const { ctx, plate, w, h } = this;
+    const { ctx, plate, w } = this;
     const from = plate.left + plate.width + plate.strip + 14;
     if (this.flat || w - from < 150) return;
     const y = plate.hit;
@@ -247,7 +245,6 @@ export class Highway {
     ctx.fillStyle = this.color(1, state.beat);
     ctx.fillRect(-9, 8, 18, 32);
     ctx.restore();
-    void h;
   }
 
   /** Tasten als Klötze, von hinten nach vorn gezeichnet */

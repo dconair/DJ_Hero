@@ -54,7 +54,12 @@ export class DeckKernel {
     this.pos = samplePos;
   }
 
-  apply(c) {
+  /**
+   * `late` sind Frames, um die der Befehl zu spät ankommt. Start und Sprung holen das auf,
+   * damit beide Decks auch bei träger Nachrichtenübergabe samplegenau zusammenbleiben.
+   */
+  apply(c, late = 0) {
+    const catchUp = late * this.tempo * (this.trackRate / this.sampleRate);
     const toSamples = (seconds) => seconds * this.trackRate;
     switch (c.type) {
       case 'load':
@@ -73,7 +78,7 @@ export class DeckKernel {
         this.pos = toSamples(c.pos ?? 0);
         break;
       case 'play':
-        if (c.pos !== undefined) this.jump(toSamples(c.pos));
+        if (c.pos !== undefined) this.jump(toSamples(c.pos) + catchUp);
         if (!this.playing) this.rate = this.tempo;
         this.playing = true;
         break;
@@ -83,7 +88,7 @@ export class DeckKernel {
         if (c.pos !== undefined) this.jump(toSamples(c.pos));
         break;
       case 'seek':
-        this.jump(toSamples(c.pos));
+        this.jump(toSamples(c.pos) + catchUp);
         break;
       case 'tempo':
         this.tempo = c.value;
@@ -138,7 +143,8 @@ export class DeckKernel {
     const fadeStep = 1 / this.fade;
     for (let i = 0; i < n; i++) {
       while (this.queue.length && (this.queue[0].at ?? 0) <= frame + i) {
-        this.apply(this.queue.shift());
+        const command = this.queue.shift();
+        this.apply(command, command.at > 0 ? frame + i - command.at : 0);
       }
       if (!this.left) {
         outL[i] = 0;

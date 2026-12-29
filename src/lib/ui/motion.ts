@@ -33,6 +33,7 @@ export function wipe(next: HTMLElement, previous: HTMLElement | null, direction:
 export function rise(root: ParentNode, delay = 0.25) {
   if (reducedMotion()) return;
   const lines = $$('[data-rise]', root);
+  if (!lines.length) return;
   for (const line of lines) {
     if (line.firstElementChild?.classList.contains('rise')) continue;
     const inner = document.createElement('span');
@@ -54,6 +55,7 @@ export function countUp(el: HTMLElement, to: number, format: (v: number) => stri
 
 /** Balken wachsen von links aus der Kante */
 export function growBars(root: ParentNode) {
-  if (reducedMotion()) return;
-  gsap.from($$('.bar i', root), { scaleX: 0, transformOrigin: '0 50%', duration: 0.8, ease: 'power4.out', stagger: 0.06, delay: 0.4 });
+  const bars = $$('.bar i', root);
+  if (reducedMotion() || !bars.length) return;
+  gsap.from(bars, { scaleX: 0, transformOrigin: '0 50%', duration: 0.8, ease: 'power4.out', stagger: 0.06, delay: 0.4 });
 }
