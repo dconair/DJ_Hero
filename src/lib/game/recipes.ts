@@ -109,7 +109,7 @@ export const RECIPES: Recipe[] = [
     end: 64, outAt: { anchor: 'groove', bars: 0 }, inAt: { anchor: 'start', bars: 0 }, maxTempoGap: 0.055, overlap: true,
   },
   {
-    id: 'filter', name: 'Filter-Fahrt', level: 2,
+    id: 'filter', name: 'Filter-Fahrt', level: 1,
     what: 'Du drehst dem alten Track mit dem Filter den Bass weg, bis nur noch Höhen übrig sind.',
     why: 'Der Filter nimmt zuerst den Bass. So macht der alte Track Platz, ohne leiser zu wirken.',
     when: 'Für Spannung vor einem neuen Groove, in fast jedem Genre.',

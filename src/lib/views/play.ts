@@ -7,10 +7,11 @@ import { LESSONS } from '../game/curriculum';
 import type { JudgeEvent, Report } from '../game/judge';
 import { recipe } from '../game/recipes';
 import { Session } from '../game/session';
-import type { TrackAudio, Waveform } from '../music/types';
+import { sectionAt, type TrackAudio, type Waveform } from '../music/types';
 import { $, $$, esc, number } from '../ui/dom';
-import { glyph, stars, updateGlyph } from '../ui/glyphs';
+import { disc, glyph, stars, updateGlyph } from '../ui/glyphs';
 import { Highway } from '../ui/highway';
+import { Scene } from '../ui/scene';
 import { countUp, growBars, reducedMotion, rise } from '../ui/motion';
 import { barText, sheet } from '../ui/sheet';
 
@@ -34,8 +35,8 @@ export const playView: View = (root, app) => {
     const columns = chart.lanes.length;
 
     host.innerHTML = `
-      <div class="stage" style="--n:${columns}">
-        <div class="tint"></div>
+      <div class="stage is-${a.settings.view}" style="--n:${columns}">
+        ${a.settings.view === 'flach' ? '<div class="tint"></div>' : ''}
         <header class="hud">
           <div class="hud-track" data-deck="1"></div>
           <div class="hud-call" role="status" aria-live="off"><strong></strong><b></b></div>
@@ -65,19 +66,27 @@ export const playView: View = (root, app) => {
     const stage = $('.stage', host);
     const canvas = $<HTMLCanvasElement>('canvas', host);
     const lanesBox = $('.lanes', host);
-    const field = $('.tint', host);
+    const field = host.querySelector<HTMLElement>('.tint');
     const call = $('.hud-call', host);
     const [callText, callCount] = [$('strong', call), $('b', call)];
     const rows = [$('[data-row="1"]', host), $('[data-row="2"]', host)] as const;
     const dots = rows.map((r) => $$('i', r));
     const waves = new Map<string, Waveform>();
     const highway = new Highway(canvas, chart, waves, quiet);
-    highway.view = a.settings.view;
+    let scene: Scene | null = a.settings.view === 'platte' ? new Scene(stage, quiet) : null;
+    if (scene && !scene.ok) {
+      scene.dispose(); // ohne WebGL bleibt die flache Bahn
+      scene = null;
+      stage.className = 'stage is-flach';
+    }
+    highway.view = scene ? 'platte' : 'flach';
     const feet = new Map(chart.lanes.map((l) => [l, $(`[data-lane="${l}"] .foot`, host)]));
     const shown = new Map<ControlId, number>();
 
     const layout = () => {
-      const plate = highway.resize();
+      const g = highway.resize($('.phase', host).getBoundingClientRect().bottom - stage.getBoundingClientRect().top, 60 + (feet.get(chart.lanes[0]!) as HTMLElement).offsetHeight);
+      scene?.resize(g);
+      const { plate } = highway;
       stage.style.setProperty('--plate-left', `${plate.left}px`);
       stage.style.setProperty('--plate-width', `${plate.width}px`);
     };
@@ -87,7 +96,10 @@ export const playView: View = (root, app) => {
     const judged = (e: JudgeEvent) => {
       const ms = e.offsetMs;
       const text = e.grade === 'perfekt' ? 'Perfekt' : ms === null ? (e.grade === 'daneben' ? (isTapLane(e.lane) ? 'Verpasst' : 'Daneben') : e.grade === 'gut' ? 'Gut' : 'Knapp') : e.grade === 'gut' ? 'Gut' : ms > 0 ? 'Zu spät' : 'Zu früh';
-      highway.popup(e.lane, text, e.grade === 'daneben' || e.grade === 'knapp');
+      const bad = e.grade === 'daneben' || e.grade === 'knapp';
+      highway.popup(e.lane, text, bad);
+      scene?.hit(highway.laneX(e.lane), bad);
+      if (e.lane.endsWith('.jog') && !bad) spinBack = performance.now();
       if (session && !a.demo) {
         $('.streak b', host).textContent = String(session.judge.streak);
         $('.live b', host).textContent = String(Math.round(session.judge.running * 100));
@@ -158,8 +170,9 @@ export const playView: View = (root, app) => {
       const [l1, l2] = [loud(1), loud(2)];
       const target = l1 + l2 < 0.02 ? share : l2 / (l1 + l2);
       share += (target - share) * (quiet ? 1 : 0.16);
-      field.style.transform = `translateX(${(1 - share) * 100}%)`;
-      highway.draw({ beat, values: s.values, trackBeats, share, live: (lane) => (a.demo ? null : s.judge.liveGrade(lane, beat, s.values[lane] ?? 0.5)) });
+      if (field) field.style.transform = `translateX(${(1 - share) * 100}%)`;
+      if (scene) drawScene(beat, s);
+      highway.draw({ beat, values: s.values, trackBeats, live: (lane) => (a.demo ? null : s.judge.liveGrade(lane, beat, s.values[lane] ?? 0.5)) });
       drawHud(beat);
       drawPhase(beat, s);
       for (const lane of chart.lanes) {
@@ -172,6 +185,37 @@ export const playView: View = (root, app) => {
       }
     };
     let share = 0;
+    let hype = 0.35;
+    let spinBack = 0;
+
+    /** Lichtwand folgt dem, was wirklich zu hören ist. Die Crowd folgt der Leistung. */
+    const drawScene = (beat: number, s: Session) => {
+      const heard = ([1, 2] as const).map((deck) => {
+        const seg = segmentAt(chart, deck, beat);
+        const tb = s.trackBeat(deck);
+        const wave = seg && waves.get(seg.track.id);
+        return { seg, tb, wave, section: seg && tb !== null ? sectionAt(seg.track, Math.floor(tb / 4)) : undefined };
+      });
+      const level = (back: number) => {
+        let sum = 0;
+        heard.forEach(({ tb, wave }, i) => {
+          if (tb === null || !wave) return;
+          const at = Math.floor((tb - back) * wave.perBeat);
+          sum += (i ? share : 1 - share) * ((wave.low[at] ?? 0) * 0.72 + (wave.mid[at] ?? 0) * 0.4) / 255;
+        });
+        return Math.min(1, sum);
+      };
+      const energy = heard.reduce((sum, x, i) => sum + (x.section?.energy ?? 0) * (i ? share : 1 - share), 0);
+      const form = a.demo ? 0.85 : Math.min(1, 0.12 + s.judge.running * 0.42 + Math.min(s.judge.streak, 8) * 0.06);
+      hype += (form * (0.55 + 0.45 * energy) - hype) * 0.03;
+      const t = spinBack ? (performance.now() - spinBack) / 1100 : 1;
+      const names = heard.map((x) => x.seg?.track);
+      scene!.draw({
+        beat: beat + (t < 1 ? 46 * (1 - (1 - t) ** 3) * (1 - t) : 0),
+        colors: [names[0]?.color ?? '#888888', names[1]?.color ?? '#888888'], titles: [names[0]?.title ?? '', names[1]?.title ?? ''],
+        share, level, hype, energy,
+      });
+    };
 
     const press = (lane: ControlId, time?: number) => {
       session?.press(lane, time);
@@ -319,6 +363,7 @@ export const playView: View = (root, app) => {
       clearTimeout(nudgeTimer);
       session?.stop();
       watcher.disconnect();
+      scene?.dispose();
       removeEventListener('keydown', down);
       removeEventListener('keyup', up);
       removeEventListener('blur', blur);
@@ -367,6 +412,7 @@ function showReport(root: HTMLElement, app: App, chart: Chart, report: Report, r
   const end = chart.transitions[chart.transitions.length - 1]!;
   root.innerHTML = `
     <section class="duo report" style="--a:${t.outTrack.color};--b:${end.inTrack.color}">
+      ${disc(t.outTrack.color, end.inTrack.color)}
       ${demo
         ? `<h1 data-rise>So soll es klingen</h1><p class="lead">Jetzt du. Die Bahnen zeigen dir jeden Griff, den du gerade gesehen hast.</p>`
         : `<div class="score"><h1><span class="visually-hidden">Ergebnis </span><b>${report.score}</b> %</h1>${stars(report.stars)}</div>

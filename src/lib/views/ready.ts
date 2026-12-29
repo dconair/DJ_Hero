@@ -4,6 +4,7 @@ import { CONTROLS, deviceName, splitControl, type ControlId } from '../game/cont
 import type { Difficulty } from '../game/judge';
 import { $, $$, esc } from '../ui/dom';
 import { deviceSvg, updateDevice } from '../ui/device';
+import { disc } from '../ui/glyphs';
 import { barText, sheet } from '../ui/sheet';
 
 const LEVELS: Record<Difficulty, { name: string; text: string }> = {
@@ -25,6 +26,7 @@ export const readyView: View = (root, app) => {
 
   root.innerHTML = `
     <section class="duo ready" style="--a:${first.out.color};--b:${last.in.color}">
+      ${disc(first.out.color, last.in.color)}
       <h1 data-rise>${esc(program.title)}</h1>
       <p class="ready-pair"><strong>${esc(first.out.title)}</strong> <span>in</span> <strong>${esc(last.in.title)}</strong></p>
       <div class="ready-actions">
@@ -46,7 +48,7 @@ export const readyView: View = (root, app) => {
         ${deviceSvg(settings.device)}
         <fieldset class="choices"><legend>Wertung</legend><div>${(Object.keys(LEVELS) as Difficulty[]).map((d) => radio('difficulty', d, LEVELS[d].name)).join('')}</div><p id="wertung">${LEVELS[settings.difficulty].text}</p></fieldset>
         <fieldset class="choices"><legend>Tempo</legend><div>${radio('speed', 0.8, '80 %')}${radio('speed', 0.9, '90 %')}${radio('speed', 1, 'Original')}</div></fieldset>
-        <fieldset class="choices"><legend>Notenbahn</legend><div>${radio('view', 'flach', 'Flach')}${radio('view', 'gekippt', 'Gekippt')}</div></fieldset>
+        <fieldset class="choices"><legend>Ansicht</legend><div>${radio('view', 'platte', 'Platte')}${radio('view', 'flach', 'Flach')}</div></fieldset>
       </div>
     </section>`;
 
@@ -76,6 +78,12 @@ export const readyView: View = (root, app) => {
       return;
     }
     const off = wrong();
+    const unknown = [...used].filter((c) => chart.start[c] !== undefined && app.hardware[c] === undefined);
+    if (unknown.length && !off.length) {
+      updateDevice(svg, chart.start, new Set(unknown));
+      text.innerHTML = `Der Controller hat noch nicht alle Stellungen gemeldet. Beweg jeden markierten Regler einmal und stell ihn wie gezeichnet.`;
+      return;
+    }
     updateDevice(svg, { ...chart.start, ...app.hardware }, new Set(off));
     text.innerHTML = off.length
       ? `Stell noch um: ${off.slice(0, 4).map((c) => { const { deck, control } = splitControl(c); return `<strong>${deviceName(control, settings.device)}${deck ? ` ${deck}` : ''}</strong> ${word(chart.start[c]!, control === 'fader' ? 'fader' : control)}`; }).join(', ')}.`

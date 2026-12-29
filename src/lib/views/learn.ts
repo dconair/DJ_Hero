@@ -2,13 +2,14 @@ import type { View } from '../app';
 import { buildChart } from '../game/chart';
 import { LESSONS } from '../game/curriculum';
 import { recipe } from '../game/recipes';
-import { $$, esc } from '../ui/dom';
-import { stars } from '../ui/glyphs';
-import { sheet } from '../ui/sheet';
+import type { Waveform } from '../music/types';
+import { $, $$, esc } from '../ui/dom';
+import { disc, stars } from '../ui/glyphs';
+import { preview } from '../ui/preview';
 
 const GROUPS = [
-  { level: 1, name: 'Grundlagen', text: 'Zählen, starten, überblenden. Danach kannst du ein Set durchspielen.' },
-  { level: 2, name: 'Handwerk', text: 'Filter, Schleifen, Echo und Tempo von Hand.' },
+  { level: 1, name: 'Grundlagen', text: 'Zählen, starten, überblenden, Bass tauschen. Damit spielst du schon ein ganzes Set.' },
+  { level: 2, name: 'Handwerk', text: 'Schleifen, Echo, EQ und Tempo von Hand.' },
   { level: 3, name: 'Show', text: 'Drop-Swaps und Pad-Tricks, wie man sie aus schnellen Tech-House-Sets kennt.' },
 ];
 
@@ -25,15 +26,14 @@ export const learnView: View = (root, app) => {
   const started = Object.keys(app.scores).some((k) => k.startsWith('lektion-'));
 
   root.innerHTML = `
-    <section class="duo hero" style="--a:${out.color};--b:${into.color}">
-      <p class="hero-goal">${esc(lesson.goal)}</p>
-      <h1 data-rise>${esc(r.name)}</h1>
-      <div class="plate">${sheet(chart)}</div>
-      <div class="hero-foot">
-        <p><strong>${esc(out.title)}</strong> ${out.bpm} BPM</p>
+    <section class="hero">
+      <div class="hero-panel" style="--a:${out.color}">
+        <p>${esc(lesson.goal)}</p>
+        <h1 data-rise>${esc(r.name)}</h1>
+        <p class="hero-what">${esc(r.what)}</p>
         <button class="btn" data-lesson="${current}">${started ? 'Weiter' : 'Loslegen'}</button>
-        <p><strong>${esc(into.title)}</strong> ${into.bpm} BPM</p>
       </div>
+      <div class="hero-stage" role="img" aria-label="Vorschau: ${esc(r.name)} von ${esc(out.title)} zu ${esc(into.title)}"></div>
     </section>
     <section class="page">
       ${GROUPS.map((g) => `
@@ -44,7 +44,7 @@ export const learnView: View = (root, app) => {
             if (p.r.level !== g.level) return '';
             const best = app.scores[key(i)];
             return `<li><button class="lesson" data-lesson="${i}"${i === current ? ' aria-current="step"' : ''}>
-              <span class="swatch" style="--a:${p.out.color};--b:${p.into.color}" aria-hidden="true"></span>
+              ${disc(p.out.color, p.into.color)}
               <span class="lesson-text"><strong>${esc(p.r.name)}</strong><span>${esc(l.goal)}</span></span>
               ${stars(best?.stars ?? 0)}
             </button></li>`;
@@ -52,9 +52,11 @@ export const learnView: View = (root, app) => {
         </div>`).join('')}
     </section>`;
 
+  const waves = new Map<string, Waveform>();
+  const stopPreview = preview($('.hero-stage', root), chart, waves);
   // Die nächste Lektion schon im Hintergrund bauen, dann startet sie ohne Wartezeit
   const early = setTimeout(() => {
-    for (const t of [out, into]) app.library.load(t).catch(() => {});
+    for (const t of [out, into]) void app.library.load(t).then((x) => waves.set(t.id, x.waveform), () => {});
   }, 700);
 
   for (const b of $$<HTMLButtonElement>('[data-lesson]', root)) {
@@ -64,5 +66,8 @@ export const learnView: View = (root, app) => {
       app.prepare({ plan: [{ recipe: p.r, out: p.out, in: p.into }], title: p.r.name, key: key(i), lesson: i, back: 'lernen' });
     };
   }
-  return () => clearTimeout(early);
+  return () => {
+    clearTimeout(early);
+    stopPreview();
+  };
 };

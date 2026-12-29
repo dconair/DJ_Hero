@@ -221,7 +221,8 @@ export const segmentAt = (chart: Chart, deck: DeckId, beat: number) =>
 
 export const laneLabel = (id: ControlId) => {
   const { deck, control } = splitControl(id);
-  return deck ? `${CONTROLS[control].name} ${deck}` : CONTROLS[control].name;
+  // Pads tragen schon eine Nummer, eine zweite würde nur verwirren
+  return deck && !control.startsWith('pad') ? `${CONTROLS[control].name} ${deck}` : CONTROLS[control].name;
 };
 
 export const isTapLane = (id: ControlId) => isTap(splitControl(id).control);

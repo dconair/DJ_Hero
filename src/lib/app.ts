@@ -66,7 +66,7 @@ export type TurnListener = (deck: DeckId, ticks: number, touched: boolean, time:
 export class App {
   readonly library = new Library();
   readonly midi: MidiManager;
-  settings: Settings = { difficulty: 'locker', speed: 1, view: 'flach', device: 'ddj400', offset: 0, ...memory.get<Partial<Settings>>('einstellungen', {}) };
+  settings: Settings = { difficulty: 'locker', speed: 1, view: 'platte', device: 'ddj400', offset: 0, ...memory.get<Partial<Settings>>('einstellungen', {}) };
   scores = memory.get<Record<string, { score: number; stars: number }>>('bestwerte', {});
   program: Program | null = null;
   demo = false;
@@ -82,6 +82,7 @@ export class App {
   private route: Route | null = null;
 
   constructor(private root: HTMLElement) {
+    if (this.settings.view !== 'flach') this.settings.view = 'platte';
     this.midi = new MidiManager(
       (action, time) => this.midiAction(action, time),
       (status) => {

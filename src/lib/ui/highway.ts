@@ -3,36 +3,38 @@ import { isTapLane, segmentAt, targetAt, type Chart } from '../game/chart';
 import { CONTROLS, splitControl, type ControlId } from '../game/controls';
 import type { Grade } from '../game/judge';
 import { SECTION_NAMES, type TrackInfo, type Waveform } from '../music/types';
+import { makeGeometry, polar, shade, type Geometry, type Plate } from './geometry';
 
-export type HighwayView = 'flach' | 'gekippt';
+/** "platte": Noten laufen in den Rillen einer drehenden Platte. "flach": gerade Bahn, maximal lesbar. */
+export type HighwayView = 'platte' | 'flach';
 
 export interface HighwayState {
   beat: number;
   values: Partial<Record<ControlId, number>>;
   /** Tatsächlicher Track-Beat je Deck, null wenn das Deck steht */
   trackBeats: Record<DeckId, number | null>;
-  /** Anteil des rechten Decks am Mix, 0 bis 1 */
-  share: number;
   live: (lane: ControlId) => Grade | null;
 }
 
 interface Popup { lane: ControlId; text: string; bad: boolean; born: number }
+interface Spark { x: number; y: number; vx: number; vy: number; born: number; color: string }
 
 const AHEAD = 17;
-const BEHIND = 1.6;
-const INK = '#000';
-const PAPER = '#fff';
+const BEHIND = 1.4;
 const ALARM = '#D92B12';
+const ALARM_BRIGHT = '#FF5A3D';
 
-/** Notenbahn: Zeit läuft von oben auf die Regler zu */
+/** Notenbahn: Die Zeit läuft von hinten auf die Regler zu */
 export class Highway {
   private ctx: CanvasRenderingContext2D;
   private w = 0;
   private h = 0;
+  private top = 0;
   private popups: Popup[] = [];
-  view: HighwayView = 'flach';
-  /** Lage der weißen Platte, damit die Bedienelemente darunter bündig sitzen */
-  plate = { left: 0, width: 0, hit: 0, strip: 0 };
+  private sparks: Spark[] = [];
+  view: HighwayView = 'platte';
+  g: Geometry | null = null;
+  plate: Plate & { hit: number } = { left: 0, width: 0, hit: 0, strip: 0 };
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -43,7 +45,18 @@ export class Highway {
     this.ctx = canvas.getContext('2d')!;
   }
 
-  resize() {
+  private get flat() {
+    return this.view === 'flach';
+  }
+  private get paper() {
+    return this.flat ? '#fff' : '#000';
+  }
+  private get ink() {
+    return this.flat ? '#000' : '#fff';
+  }
+
+  /** `top` und `bottom` sind die Höhen der Leisten darüber und darunter, `place` verschiebt die Bahn nach rechts */
+  resize(top: number, bottom: number, place = 0.5) {
     const { clientWidth: w, clientHeight: h } = this.canvas;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(w * dpr);
@@ -51,55 +64,69 @@ export class Highway {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.w = w;
     this.h = h;
+    this.top = top;
     const n = this.chart.lanes.length;
-    const strip = w < 720 ? 30 : Math.min(150, w * 0.11);
-    const width = Math.min(w - strip * 2, Math.max(n * 104, Math.min(w * 0.5, 620)));
-    this.plate = { left: (w - width) / 2, width, hit: h - 46, strip };
-    return this.plate;
+    const strip = w < 720 ? 28 : Math.min(this.flat ? 150 : 105, w * 0.09);
+    const width = Math.min(w - strip * 2, Math.max(Math.min(n, 7) * 104, Math.min(w * 0.5, 620)));
+    const left = Math.max(strip, Math.min(w - width - strip, (w - width) * place));
+    const hit = h - bottom - (this.flat ? 46 : 40);
+    this.plate = { left, width, hit, strip };
+    // Hinter der Platte braucht die Crowd Platz
+    this.g = makeGeometry(w, h, hit, this.plate, top + (hit - top) * (w < 720 ? 0.2 : 0.24));
+    return this.g;
+  }
+
+  laneX(lane: ControlId) {
+    const i = this.chart.lanes.indexOf(lane);
+    return this.plate.left + ((i + 0.5) * this.plate.width) / this.chart.lanes.length;
   }
 
   popup(lane: ControlId, text: string, bad: boolean) {
     this.popups = this.popups.filter((p) => p.lane !== lane);
     this.popups.push({ lane, text, bad, born: performance.now() });
-  }
-
-  /** Bahn-Koordinate in Bildpunkte. `d` sind Beats bis zur Trefferlinie. */
-  private p(x: number, d: number): [number, number] {
-    const { hit } = this.plate;
-    if (this.view === 'flach' || d <= 0) {
-      const perBeat = d >= 0 ? hit / AHEAD : (this.h - hit) / BEHIND;
-      return [x, hit - d * perBeat];
+    if (bad || this.reduced || this.flat) return;
+    const x = this.laneX(lane);
+    const { deck } = splitControl(lane);
+    const color = deck ? this.color(deck, 0) : '#fff';
+    for (let i = 0; i < 14; i++) {
+      const angle = -Math.PI * (0.12 + (0.76 * i) / 13);
+      const speed = 260 + ((i * 97) % 190);
+      this.sparks.push({ x, y: this.plate.hit, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, born: performance.now(), color: i % 3 ? color : '#fff' });
     }
-    const k = 0.105;
-    const s = 1 / (1 + k * d);
-    const end = 1 / (1 + k * AHEAD);
-    const center = this.w / 2;
-    return [center + (x - center) * s, hit - ((1 - s) / (1 - end)) * hit];
   }
 
-  private line(x1: number, x2: number, d: number, width: number, color: string) {
-    const { ctx } = this;
-    const [ax, ay] = this.p(x1, d);
-    const [bx, by] = this.p(x2, d);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
+  /** Bahn-Koordinate in Bildpunkte. `d` sind Beats bis zur Trefferlinie, `lift` Höhe über der Platte. */
+  private p(x: number, d: number, lift = 0): [number, number] {
+    const { hit } = this.plate;
+    if (this.flat) return [x, hit - d * (d >= 0 ? (hit - this.top) / AHEAD : (this.h - hit) / BEHIND)];
+    const g = this.g!;
+    return polar(g, x - g.recX, d * g.turn, lift);
   }
 
-  private polygon(points: [number, number][], fill: string) {
+  private trace(points: [number, number, number?][], close = false) {
     const { ctx } = this;
-    ctx.fillStyle = fill;
     ctx.beginPath();
-    points.forEach(([x, d], i) => {
-      const [px, py] = this.p(x, d);
-      if (i) ctx.lineTo(px, py);
-      else ctx.moveTo(px, py);
-    });
-    ctx.closePath();
-    ctx.fill();
+    points.forEach(([x, d, lift], i) => (i ? ctx.lineTo(...this.p(x, d, lift)) : ctx.moveTo(...this.p(x, d, lift))));
+    if (close) ctx.closePath();
+  }
+
+  private line(points: [number, number][], width: number, color: string) {
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = width;
+    this.trace(points);
+    this.ctx.stroke();
+  }
+
+  private polygon(points: [number, number, number?][], fill: string) {
+    this.ctx.fillStyle = fill;
+    this.trace(points, true);
+    this.ctx.fill();
+  }
+
+  /** Stützstellen entlang der Zeit, eng genug für die Krümmung */
+  private arc(x: number, from: number, to: number): [number, number][] {
+    const steps = this.flat ? 1 : Math.max(1, Math.ceil(Math.abs(to - from) * 2));
+    return Array.from({ length: steps + 1 }, (_, i) => [x, from + ((to - from) * i) / steps]);
   }
 
   private color(deck: DeckId, beat: number) {
@@ -107,102 +134,171 @@ export class Highway {
   }
 
   draw(state: HighwayState) {
-    const { ctx, w, h, plate, chart } = this;
+    if (!this.g) return; // erst nach dem ersten Layout
+    const { ctx, plate, chart, flat } = this;
     const { beat } = state;
     const right = plate.left + plate.width;
     const laneWidth = plate.width / chart.lanes.length;
-    ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, this.w, this.h);
 
-    // Farbfelder: Der Mix schiebt die Farbe des neuen Tracks herein
-    ctx.fillStyle = this.color(1, beat);
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = this.color(2, beat);
-    const edge = w * (1 - state.share);
-    ctx.fillRect(edge, 0, w - edge, h);
-
+    // Untergrund der Bahnen: auf der Platte abgedunkelt, damit Reflexe nie die Noten stören
+    this.polygon([...this.arc(plate.left, -BEHIND, AHEAD), ...this.arc(right, AHEAD, -BEHIND)], flat ? '#fff' : 'rgba(0,0,0,.6)');
     this.strip(1, plate.left, -1, state);
     this.strip(2, right, 1, state);
 
-    this.polygon([[plate.left, -BEHIND], [plate.left, AHEAD], [right, AHEAD], [right, -BEHIND]], PAPER);
-
-    // Taktraster, Phrasen als kräftige Linie
     const origin = chart.transitions.findLast((t) => beat >= t.from)?.beat ?? chart.transitions[0]!.beat;
     for (let b = Math.ceil(beat - BEHIND); b < beat + AHEAD; b++) {
       const rel = Math.round(b - origin);
       const phrase = ((rel % 32) + 32) % 32 === 0;
       const bar = ((rel % 4) + 4) % 4 === 0;
-      this.line(plate.left, right, b - beat, phrase ? 5 : bar ? 1.5 : 1, phrase ? INK : bar ? '#8c8c8c' : '#dedede');
+      const d = b - beat;
+      if (phrase) this.line([[plate.left, d], [right, d]], 5, this.ink);
+      else this.line([[plate.left, d], [right, d]], bar ? 1.6 : 1, flat ? (bar ? '#8c8c8c' : '#dedede') : bar ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.17)');
     }
-    for (let i = 1; i < chart.lanes.length; i++) {
-      const x = plate.left + i * laneWidth;
-      const [ax, ay] = this.p(x, AHEAD);
-      const [bx, by] = this.p(x, -BEHIND);
-      ctx.strokeStyle = '#c4c4c4';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(...this.p(x, 0));
-      ctx.lineTo(bx, by);
-      ctx.stroke();
+    for (let i = 0; i <= chart.lanes.length; i++) {
+      this.line(this.arc(plate.left + i * laneWidth, -BEHIND, AHEAD), i % chart.lanes.length ? 1 : 2, flat ? '#c4c4c4' : `rgba(255,255,255,${i % chart.lanes.length ? 0.32 : 0.75})`);
     }
 
     chart.lanes.forEach((lane, i) => {
-      const x = plate.left + i * laneWidth;
-      if (isTapLane(lane)) this.taps(lane, x, laneWidth, beat);
-      else this.path(lane, x, laneWidth, state);
+      if (!isTapLane(lane)) this.path(lane, plate.left + i * laneWidth, laneWidth, state);
     });
+    this.hitLine(state, laneWidth);
+    this.tonearm(state);
+    this.taps(laneWidth, beat);
+    this.drawSparks();
+    this.drawPopups(laneWidth);
+  }
 
-    // Trefferlinie und Ist-Stellung
-    ctx.fillStyle = INK;
-    ctx.fillRect(plate.left, plate.hit - 3, plate.width, 6);
+  private hitLine(state: HighwayState, laneWidth: number) {
+    const { ctx, plate, chart } = this;
+    ctx.fillStyle = this.ink;
+    ctx.fillRect(plate.left - (this.flat ? 0 : 6), plate.hit - 3, plate.width + (this.flat ? 0 : 12), 6);
     chart.lanes.forEach((lane, i) => {
       const x = plate.left + i * laneWidth;
-      const deck = splitControl(lane).deck;
-      if (isTapLane(lane)) return;
+      const { deck } = splitControl(lane);
+      if (isTapLane(lane)) {
+        if (this.flat) return;
+        // Zielrahmen: Hier landet der Klotz
+        const pad = laneWidth * 0.08;
+        ctx.strokeStyle = this.ink;
+        ctx.lineWidth = 3;
+        this.trace([[x + pad, -0.34], [x + pad, 0.34], [x + laneWidth - pad, 0.34], [x + laneWidth - pad, -0.34]], true);
+        ctx.stroke();
+        return;
+      }
       const v = state.values[lane] ?? 0.5;
       const pad = laneWidth * 0.1;
       const mx = x + pad + v * (laneWidth - pad * 2);
       const live = state.live(lane);
-      ctx.fillStyle = live === 'daneben' || live === 'knapp' ? ALARM : INK;
-      ctx.beginPath();
-      ctx.arc(mx, plate.hit, 13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = live === 'daneben' || live === 'knapp' ? PAPER : deck ? this.color(deck, beat) : PAPER;
-      ctx.beginPath();
-      ctx.arc(mx, plate.hit, 6, 0, Math.PI * 2);
-      ctx.fill();
+      const off = live === 'daneben' || live === 'knapp';
+      for (const [r, color] of [[14, off ? (this.flat ? ALARM : ALARM_BRIGHT) : this.ink], [7, off ? this.paper : deck ? this.color(deck, state.beat) : this.paper]] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(mx, plate.hit, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     });
-
-    this.drawPopups(laneWidth);
   }
 
-  private taps(lane: ControlId, x: number, width: number, beat: number) {
-    const { deck, control } = splitControl(lane);
-    const { ctx } = this;
-    const fill = deck ? this.color(deck, beat) : PAPER;
-    const half = 0.42;
-    for (const t of this.chart.taps) {
-      const d = t.beat - beat;
-      if (t.lane !== lane || d > AHEAD || d < -BEHIND) continue;
-      const pad = width * 0.08;
-      const box: [number, number][] = [[x + pad, d - half], [x + pad, d + half], [x + width - pad, d + half], [x + width - pad, d - half]];
-      this.polygon(box, INK);
-      const [, top] = this.p(x, d + half);
-      const [, bottom] = this.p(x, d - half);
-      const inset = 3;
-      const [lx] = this.p(x + pad, d);
-      const [rx] = this.p(x + width - pad, d);
+  /** Tonarm: Seine Nadel sitzt genau auf der Trefferlinie, dort wird die Platte gelesen */
+  private tonearm(state: HighwayState) {
+    const { ctx, plate, w, h } = this;
+    const from = plate.left + plate.width + plate.strip + 14;
+    if (this.flat || w - from < 150) return;
+    const y = plate.hit;
+    const base = { x: Math.min(w - 74, from + 250), y: y - (y - this.g!.horizon) * 0.62 };
+    const curve = (dx: number, dy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(from + 20 + dx, y - 64 + dy);
+      ctx.bezierCurveTo(from + 66 + dx, y - 190 + dy, base.x - 96 + dx, base.y + 120 + dy, base.x + dx, base.y + dy);
+      ctx.stroke();
+    };
+    const disc = (r: number, fill: string, dy = 0) => {
       ctx.fillStyle = fill;
-      ctx.fillRect(lx + inset, top + inset, rx - lx - inset * 2, bottom - top - inset * 2);
-      const size = Math.min(20, (bottom - top) * 0.62, width * 0.24);
-      if (size > 9) {
-        ctx.fillStyle = INK;
-        ctx.font = `${size}px Millimetre`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(CONTROLS[control].name, (lx + rx) / 2, (top + bottom) / 2 + 1);
+      ctx.beginPath();
+      ctx.ellipse(base.x, base.y + dy, r, r * 0.66, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    disc(66, '#000', 10);
+    disc(62, '#2e2e2e');
+    disc(54, '#4a4a4a');
+    disc(50, '#1c1c1c');
+    ctx.lineCap = 'round';
+    for (const [width, color, dx, dy] of [[19, 'rgba(0,0,0,.55)', 9, 16], [15, '#6f6f6f', 0, 0], [10, '#bdbdbd', -1.5, -1], [3, '#fff', -3.5, -2]] as const) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      curve(dx, dy);
+    }
+    disc(25, '#8f8f8f', 3);
+    disc(24, '#d6d6d6');
+    disc(9, '#4a4a4a');
+    // Headshell mit System in der Farbe des laufenden Tracks
+    ctx.save();
+    ctx.translate(from + 14, y - 40);
+    ctx.rotate(0.36);
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillRect(-9, -26, 34, 76);
+    ctx.fillStyle = '#bdbdbd';
+    ctx.fillRect(-15, -34, 30, 70);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-15, -34, 5, 70);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-9, -16, 18, 48);
+    ctx.fillStyle = this.color(1, state.beat);
+    ctx.fillRect(-9, 8, 18, 32);
+    ctx.restore();
+    void h;
+  }
+
+  /** Tasten als Klötze, von hinten nach vorn gezeichnet */
+  private taps(width: number, beat: number) {
+    const { ctx, chart, plate } = this;
+    const half = this.flat ? 0.42 : 0.33;
+    const lift = this.flat ? 0 : Math.min(26, width * 0.22);
+    const visible = chart.taps.filter((t) => t.beat - beat < AHEAD - 0.4 && t.beat - beat > -BEHIND).sort((a, b) => b.beat - a.beat);
+    for (const t of visible) {
+      const d = t.beat - beat;
+      const { deck, control } = splitControl(t.lane);
+      const color = deck ? this.color(deck, beat) : '#fff';
+      const x = plate.left + chart.lanes.indexOf(t.lane) * width;
+      const pad = width * 0.08;
+      const [l, r] = [x + pad, x + width - pad];
+      if (this.flat) {
+        this.polygon([[l, d - half], [l, d + half], [r, d + half], [r, d - half]], '#000');
+        const [, y1] = this.p(l, d + half);
+        const [, y2] = this.p(l, d - half);
+        ctx.fillStyle = color;
+        ctx.fillRect(l + 3, y1 + 3, r - l - 6, y2 - y1 - 6);
+        this.label(CONTROLS[control].name, (l + r) / 2, (y1 + y2) / 2 + 1, Math.min(20, (y2 - y1) * 0.62, width * 0.24));
+        continue;
+      }
+      // Stirnseite und Seitenfläche dunkler, Oberseite in voller Farbe
+      this.polygon([[l, d - half, 0], [r, d - half, 0], [r, d - half, lift], [l, d - half, lift]], shade(color, 0.42));
+      this.polygon([[l, d - half, 0], [l, d + half, 0], [l, d + half, lift], [l, d - half, lift]], shade(color, 0.62));
+      this.polygon([[l, d - half, lift], [r, d - half, lift], [r, d + half, lift], [l, d + half, lift]], color);
+      const a = this.p(l, d, lift);
+      const b = this.p(r, d, lift);
+      const scale = Math.hypot(b[0] - a[0], b[1] - a[1]) / (r - l);
+      const size = Math.min(19, width * 0.2) * scale;
+      if (size > 8) {
+        ctx.save();
+        ctx.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+        ctx.scale(1, 0.82);
+        this.label(CONTROLS[control].name, 0, 1, size);
+        ctx.restore();
       }
     }
+  }
+
+  private label(text: string, x: number, y: number, size: number) {
+    if (size < 8) return;
+    const { ctx } = this;
+    ctx.fillStyle = '#000';
+    ctx.font = `${size}px Millimetre`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
   }
 
   private path(lane: ControlId, x: number, width: number, state: HighwayState) {
@@ -214,64 +310,47 @@ export class Highway {
     const base = control === 'filter' || control === 'crossfader' || control === 'tempo' ? 0.5 : 0;
     const from = Math.max(beat - BEHIND, 0);
     const to = Math.min(beat + AHEAD, this.chart.beats);
-    const points: [number, number][] = [];
+    if (to <= from) return;
     const stops = new Set<number>([from, to]);
     for (let b = Math.ceil(from * 2) / 2; b < to; b += 0.5) stops.add(b);
     for (const m of this.chart.moves) if (m.lane === lane) for (const b of [m.beat, m.beat + m.dur]) if (b > from && b < to) stops.add(b);
-    for (const b of [...stops].sort((a, z) => a - z)) points.push([at(targetAt(this.chart, lane, b)), b - beat]);
-    const fill = deck ? this.color(deck, beat) : '#b9b9b9';
-    this.polygon([[at(base), from - beat], ...points, [at(base), to - beat]], fill);
-    if (base) {
-      const { ctx } = this;
-      ctx.strokeStyle = '#8c8c8c';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(...this.p(at(0.5), from - beat));
-      ctx.lineTo(...this.p(at(0.5), 0));
-      ctx.lineTo(...this.p(at(0.5), to - beat));
-      ctx.stroke();
-    }
-    const { ctx } = this;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    points.forEach(([px, d], i) => (i ? ctx.lineTo(...this.p(px, d)) : ctx.moveTo(...this.p(px, d))));
-    ctx.stroke();
+    const points = [...stops].sort((a, z) => a - z).map((b): [number, number] => [at(targetAt(this.chart, lane, b)), b - beat]);
+    const fill = deck ? this.color(deck, beat) : this.flat ? '#b9b9b9' : '#d8d8d8';
+    this.polygon([...points, ...this.arc(at(base), to - beat, from - beat)], fill);
+    if (base) this.line(this.arc(at(0.5), from - beat, to - beat), 1, this.flat ? '#8c8c8c' : 'rgba(255,255,255,.6)');
+    this.ctx.lineJoin = 'round';
+    this.line(points, 3, this.ink);
   }
 
-  /** Senkrechte Wellenform am Rand, wächst von der Platte nach außen */
+  /** Wellenform am Rand der Bahnen, auf der Platte liegt sie in der Rille */
   private strip(deck: DeckId, x: number, side: -1 | 1, state: HighwayState) {
     const { ctx, plate } = this;
     const segment = segmentAt(this.chart, deck, state.beat);
-    if (!segment) return;
-    const wave = this.waves.get(segment.track.id);
-    if (!wave) return;
+    const wave = segment && this.waves.get(segment.track.id);
+    if (!segment || !wave) return;
     const real = state.trackBeats[deck];
-    const planned = segment.trackBeat + state.beat - segment.beat;
-    const now = real ?? planned;
+    const now = real ?? segment.trackBeat + state.beat - segment.beat;
     const { perBeat } = wave;
     const width = plate.strip - 6;
     const waiting = real === null;
-    ctx.globalAlpha = waiting ? 0.28 : 1;
+    ctx.globalAlpha = waiting ? 0.35 : 1;
     // Wartet das Deck noch, beginnt die Wellenform erst am Cue-Punkt
     const first = Math.max(0, Math.floor((now - BEHIND) * perBeat), waiting ? Math.round(segment.trackBeat * perBeat) : 0);
     const last = Math.min(wave.low.length - 1, Math.ceil((now + AHEAD) * perBeat));
-    if (last <= first) return void (ctx.globalAlpha = 1);
-    for (const [band, color, scale] of [[wave.mid, 'rgba(0,0,0,.28)', 1], [wave.low, INK, 0.86]] as const) {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(...this.p(x, first / perBeat - now));
-      for (let i = first; i <= last; i++) {
-        const v = (band[i]! / 255) * width * scale;
-        ctx.lineTo(...this.p(x + side * v, i / perBeat - now));
+    if (last > first) {
+      const color = segment.track.color;
+      const layers = this.flat ? ([[wave.mid, 'rgba(0,0,0,.28)', 1], [wave.low, '#000', 0.86]] as const) : ([[wave.mid, shade(color, 0.42), 1], [wave.low, color, 0.86]] as const);
+      for (const [band, fill, scale] of layers) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(...this.p(x, first / perBeat - now));
+        for (let i = first; i <= last; i++) ctx.lineTo(...this.p(x + side * (band[i]! / 255) * width * scale, i / perBeat - now));
+        for (const [px, d] of this.arc(x, last / perBeat - now, first / perBeat - now)) ctx.lineTo(...this.p(px, d));
+        ctx.closePath();
+        ctx.fill();
       }
-      ctx.lineTo(...this.p(x, last / perBeat - now));
-      ctx.closePath();
-      ctx.fill();
+      this.sections(segment.track, now, x, side, waiting ? segment.trackBeat : -Infinity);
     }
-    ctx.globalAlpha = waiting ? 0.45 : 1;
-    this.sections(segment.track, now, x, side, waiting ? segment.trackBeat : -Infinity);
     ctx.globalAlpha = 1;
   }
 
@@ -280,18 +359,40 @@ export class Highway {
     if (plate.strip < 60) return;
     for (const s of track.sections) {
       const d = s.startBar * 4 - now;
-      if (d < 0 || d > AHEAD || s.startBar * 4 < from) continue;
-      this.line(x, x + side * plate.strip, d, 4, INK);
-      const [px, py] = this.p(x + side * plate.strip, d);
+      if (d < 0 || d > AHEAD * 0.8 || s.startBar * 4 < from) continue;
+      const outer = x + side * plate.strip;
+      this.line([[x, d], [outer, d]], 4, this.ink);
+      const a = this.p(side < 0 ? outer : x, d);
+      const b = this.p(side < 0 ? x : outer, d);
       const name = SECTION_NAMES[s.kind];
-      ctx.font = '19px Millimetre';
-      ctx.textAlign = side < 0 ? 'left' : 'right';
+      ctx.save();
+      ctx.translate(...(side < 0 ? a : b));
+      if (!this.flat) ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+      ctx.font = '18px Millimetre';
       ctx.textBaseline = 'bottom';
-      const wide = ctx.measureText(name).width;
-      ctx.fillStyle = INK;
-      ctx.fillRect(side < 0 ? px : px - wide - 14, py - 28, wide + 14, 28);
-      ctx.fillStyle = track.color;
-      ctx.fillText(name, side < 0 ? px + 7 : px - 7, py - 3);
+      const wide = ctx.measureText(name).width + 14;
+      ctx.fillStyle = this.ink;
+      ctx.fillRect(side < 0 ? 0 : -wide, -28, wide, 28);
+      ctx.fillStyle = this.flat ? track.color : '#000';
+      ctx.fillText(name, side < 0 ? 7 : 7 - wide, -3);
+      ctx.restore();
+    }
+  }
+
+  private drawSparks() {
+    const { ctx } = this;
+    const now = performance.now();
+    this.sparks = this.sparks.filter((s) => now - s.born < 420);
+    ctx.lineCap = 'butt';
+    for (const s of this.sparks) {
+      const t = (now - s.born) / 1000;
+      const at = (k: number): [number, number] => [s.x + s.vx * k, s.y + s.vy * k + 700 * k * k];
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 4 * (1 - t / 0.42);
+      ctx.beginPath();
+      ctx.moveTo(...at(Math.max(0, t - 0.05)));
+      ctx.lineTo(...at(t));
+      ctx.stroke();
     }
   }
 
@@ -300,23 +401,21 @@ export class Highway {
     const now = performance.now();
     this.popups = this.popups.filter((p) => now - p.born < 950);
     for (const p of this.popups) {
-      const i = this.chart.lanes.indexOf(p.lane);
-      if (i < 0) continue;
       const t = (now - p.born) / 950;
       const enter = this.reduced ? 1 : 1 - (1 - Math.min(1, t * 6)) ** 3;
-      const size = Math.min(19, laneWidth * 0.185);
+      const size = Math.min(21, laneWidth * 0.19);
       ctx.font = `${size}px Millimetre`;
-      const wide = Math.max(ctx.measureText(p.text).width + 16, laneWidth * 0.6);
-      const x = plate.left + (i + 0.5) * laneWidth;
-      const height = size + 14;
-      const y = plate.hit - 26;
+      const wide = Math.max(ctx.measureText(p.text).width + 18, laneWidth * 0.6);
+      const x = this.laneX(p.lane);
+      const height = size + 15;
+      const y = plate.hit - 30;
       ctx.save();
       ctx.beginPath();
       ctx.rect(x - wide / 2, y - height * enter, wide, height * enter); // maskierter Einschub von unten
       ctx.clip();
-      ctx.fillStyle = p.bad ? ALARM : INK;
+      ctx.fillStyle = p.bad ? ALARM : this.ink;
       ctx.fillRect(x - wide / 2, y - height, wide, height);
-      ctx.fillStyle = PAPER;
+      ctx.fillStyle = p.bad ? '#fff' : this.paper;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(p.text, x, y - height / 2 + 1 + height * (1 - enter));

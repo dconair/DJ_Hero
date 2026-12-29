@@ -25,3 +25,8 @@ export const stars = (n: number, label = true) =>
   `<span class="stars"${label ? ` role="img" aria-label="${n} von 3 Sternen"` : ' aria-hidden="true"'}>${[1, 2, 3]
     .map((i) => `<svg viewBox="0 0 24 24" class="${i <= n ? 'is-on' : ''}"><path d="M12 1.8l3.1 6.6 7.1.9-5.2 5 1.3 7.1L12 17.900l-6.300 3.500 1.300-7.100-5.200-5 7.100-.9z"/></svg>`)
     .join('')}</span>`;
+
+/** Schallplatte mit zweifarbigem Label: links der alte, rechts der neue Track */
+export const disc = (a: string, b: string) => `<svg class="disc" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="99" fill="#1d1d1d"/><path d="M100 100L171 31A99 99 0 0 1 195 74zM100 100L29 169A99 99 0 0 1 5 126z" fill="#3b3b3b"/>${[88, 77, 66, 55]
+  .map((r) => `<circle cx="100" cy="100" r="${r}" fill="none" stroke="#000" stroke-width="1.6"/>`)
+  .join('')}<path d="M100 62a38 38 0 0 0 0 76z" fill="${a}"/><path d="M100 62a38 38 0 0 1 0 76z" fill="${b}"/><circle cx="100" cy="100" r="4.500" fill="#000"/></svg>`;
