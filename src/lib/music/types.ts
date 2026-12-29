@@ -25,7 +25,9 @@ export interface TrackInfo {
   firstBeat: number;
   seconds: number;
   sections: Section[];
-  origin: 'uebung' | 'eigen';
+  origin: 'uebung' | 'eigen' | 'double';
+  /** Übungstrack, nach dessen Bauplan gerendert wird (nur bei Übungstracks und Doubles) */
+  template?: string;
 }
 
 /** Hüllkurven für die Anzeige, `perBeat` Werte je Schlag ab firstBeat */

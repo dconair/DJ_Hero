@@ -1,4 +1,4 @@
-import type { Section, SectionKind, TrackAudio, TrackInfo } from './types';
+import { totalBars, type Section, type SectionKind, type TrackAudio, type TrackInfo } from './types';
 import { WaveformBuilder } from './waveform';
 import {
   bass, chord, clap, conga, crash, hat, kick, organ, pluck, random, Reverb, rim, shaker, snare, SR, Svf, voice,
@@ -9,7 +9,7 @@ import {
 type Note = [step: number, semi: number, length: number, accent: number];
 
 interface Recipe {
-  info: Omit<TrackInfo, 'sections' | 'seconds' | 'firstBeat' | 'origin'>;
+  info: Omit<TrackInfo, 'sections' | 'seconds' | 'firstBeat' | 'origin' | 'template'>;
   form: [SectionKind, number][];
   root: number;
   kick: Parameters<typeof kick>[0];
@@ -149,11 +149,31 @@ function buildSections(form: Recipe['form']): Section[] {
 /** Vorlauf, damit der erste Kick nicht am Dateianfang klebt */
 const LEAD_IN = 0.05;
 
-export const PRACTICE_TRACKS: TrackInfo[] = RECIPES.map((r) => {
-  const sections = buildSections(r.form);
+function describe(r: Recipe, bpm: number): Pick<TrackInfo, 'sections' | 'firstBeat' | 'seconds' | 'template'> {
   const bars = r.form.reduce((sum, [, n]) => sum + n, 0);
-  return { ...r.info, sections, firstBeat: LEAD_IN, seconds: LEAD_IN + (bars * 240) / r.info.bpm + 1.5, origin: 'uebung' };
-});
+  return { sections: buildSections(r.form), firstBeat: LEAD_IN, seconds: LEAD_IN + (bars * 240) / bpm + 1.5, template: r.info.id };
+}
+
+export const PRACTICE_TRACKS: TrackInfo[] = RECIPES.map((r) => ({ ...r.info, ...describe(r, r.info.bpm), origin: 'uebung' }));
+
+/** Grundton der Molltonart je Camelot-Nummer als Halbton über C */
+const CAMELOT_ROOT = [8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1];
+
+/** Tiefster passender Basston zwischen C1 und H1. Dur wird über die parallele Molltonart gespielt. */
+export function camelotRoot(camelot: string) {
+  const n = Number.parseInt(camelot, 10);
+  return 24 + (CAMELOT_ROOT[n - 1] ?? 9);
+}
+
+/**
+ * Übungs-Double: ein eigener Track mit gleicher BPM und Tonart wie ein Song,
+ * dessen Audio die App nicht benutzen darf (zum Beispiel aus Spotify).
+ */
+export function makeDouble(o: { id: string; title: string; bpm: number; camelot: string; index: number }): TrackInfo {
+  const byTempo = [...RECIPES].sort((a, b) => Math.abs(a.info.bpm - o.bpm) - Math.abs(b.info.bpm - o.bpm));
+  const r = byTempo[o.index % 3]!; // benachbarte Songs sollen verschieden klingen
+  return { id: o.id, title: o.title, subtitle: 'Übungs-Double', bpm: o.bpm, camelot: o.camelot, color: RECIPES[o.index % RECIPES.length]!.info.color, ...describe(r, o.bpm), origin: 'double' };
+}
 
 interface Levels {
   kick: number; clap: number; hat: number; open: number; perc: number; ride: number;
@@ -181,11 +201,11 @@ function arrange(kind: SectionKind, bar: number, bars: number): Levels {
   }
 }
 
-/** Rendert einen Übungstrack. `onProgress` meldet 0..1. */
-export function renderTrack(id: string, onProgress?: (done: number) => void): TrackAudio {
-  const recipe = RECIPES.find((r) => r.info.id === id);
-  const info = PRACTICE_TRACKS.find((t) => t.id === id);
-  if (!recipe || !info) throw new Error(`Unbekannter Übungstrack: ${id}`);
+/** Rendert einen Übungstrack oder ein Double. `onProgress` meldet 0..1. */
+export function renderTrack(info: TrackInfo, onProgress?: (done: number) => void): TrackAudio {
+  const template = RECIPES.find((r) => r.info.id === info.template);
+  if (!template) throw new Error(`Kein Bauplan für ${info.id}`);
+  const recipe = { ...template, root: info.origin === 'double' ? camelotRoot(info.camelot) : template.root };
 
   const total = Math.ceil(info.seconds * SR);
   const left = new Int16Array(total);
@@ -231,7 +251,7 @@ export function renderTrack(id: string, onProgress?: (done: number) => void): Tr
     congaHigh: conga(288, 0.06),
   };
   const stepSeconds = step / SR;
-  const rnd = random(recipe.root * 97 + recipe.info.bpm);
+  const rnd = random(recipe.root * 97 + Math.round(info.bpm));
 
   const reverbs = new Reverb(0.8, 0.35);
   const filters = [new Svf(), new Svf()];
@@ -378,7 +398,7 @@ export function renderTrack(id: string, onProgress?: (done: number) => void): Tr
         }
       }
     }
-    onProgress?.((section.startBar + section.bars) / 80);
+    onProgress?.((section.startBar + section.bars) / totalBars(info));
   }
   waveform.push(left, right);
   return { left, right, rate: SR, waveform: waveform.finish() };

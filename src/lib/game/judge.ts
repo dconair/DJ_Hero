@@ -70,10 +70,12 @@ export class Judge {
     private clock: Clock,
     difficulty: Difficulty,
     private listen: (e: JudgeEvent) => void = () => {},
+    /** Erst ab diesem Beat werten, für das Üben einer einzelnen Stelle */
+    from = 0,
   ) {
     this.k = TOLERANCE[difficulty];
-    this.open = [...chart.taps];
-    this.pendingMoves = [...chart.moves];
+    this.open = chart.taps.filter((t) => t.beat >= from);
+    this.pendingMoves = chart.moves.filter((m) => m.beat >= from - 0.01);
   }
 
   private ms(beat: number, target: number) {
