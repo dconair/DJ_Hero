@@ -27,6 +27,11 @@ npm run dev
 
 Der Controller braucht Chrome oder Edge am Computer und eine Seite über HTTPS oder `localhost`.
 
+## Veröffentlichen
+
+Testadresse: https://auf-die-eins.dav1ddesigns.workers.dev (reine Static Assets, nicht in Suchmaschinen).
+Mit eigenem Cloudflare-Login: `npm run build`, danach `npx wrangler deploy`.
+
 ## Aufbau
 
 - `src/lib/audio` Deck-Kernel (AudioWorklet), Mixer mit Dreiband-Isolator, Filter, Echo

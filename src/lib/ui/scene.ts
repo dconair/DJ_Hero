@@ -160,7 +160,7 @@ class Vinyl {
     this.gl.generateMipmap(this.gl.TEXTURE_2D);
   }
 
-  draw(g: Geometry, s: SceneState, hits: { x: number; born: number; bad: boolean }[], now: number, show: boolean) {
+  draw(g: Geometry, s: SceneState, hits: { x: number; born: number; bad: boolean }[], now: number) {
     const { gl, ratio: k } = this;
     if (!gl) return;
     this.print(s);
@@ -171,7 +171,7 @@ class Vinyl {
     // Die Platte dreht im Takt der Noten, dadurch kleben sie in der Rille
     set('spin', -((s.beat * g.turn) % (Math.PI * 2)) - 0.5); set('beatAngle', g.turn);
     set('share', s.share);
-    set('gain', show ? 1.55 + 0.35 * s.energy : 1);
+    set('gain', 1.55 + 0.35 * s.energy);
     set('pulse', Math.max(0, 1 - (((s.beat % 1) + 1) % 1) * 2.2));
     for (const [n, c] of [['colA', s.colors[0]], ['colB', s.colors[1]]] as const) {
       const [r, gr, b] = rgb(c);
@@ -194,7 +194,7 @@ interface Person { x: number; row: number; size: number; shy: number; phase: num
 class Venue {
   private ctx: CanvasRenderingContext2D;
   private people: Person[] = [];
-  constructor(private canvas: HTMLCanvasElement, private show: boolean) {
+  constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
   }
 
@@ -206,7 +206,7 @@ class Venue {
     let seed = 11;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     this.people = [];
-    const base = Math.max(17, Math.min(34, g.w / 40)) * (this.show ? 1.3 : 1);
+    const base = Math.max(22, Math.min(44, g.w / 31));
     for (const row of [0, 1, 2]) {
       const size = base * (0.62 + row * 0.24);
       for (let x = -size + rnd() * size; x < g.w + size; x += size * (1.75 + rnd() * 0.75)) {
@@ -282,7 +282,7 @@ class Venue {
     ctx.fillRect(0, 0, g.w, floor + 4);
 
     // Lichtwand: Der Pegel läuft von der Mitte nach außen, rechts beginnt die Farbe des neuen Tracks
-    const step = Math.max(20, Math.min(34, g.w / 38)) * (this.show ? 1.35 : 1);
+    const step = Math.max(27, Math.min(46, g.w / 28));
     const columns = Math.ceil(g.w / step) + 1;
     const rows = Math.ceil(floor / step);
     const middle = (columns - 1) / 2;
@@ -300,7 +300,7 @@ class Venue {
       }
     }
 
-    if (this.show) this.beams(g, s, floor, still, false);
+    this.beams(g, s, floor, still, false);
     const beat = ((s.beat % 1) + 1) % 1;
     const bounce = still ? 0 : (0.18 + 0.5 * s.energy) * (0.4 + 0.6 * s.hype);
     for (const p of this.people) {
@@ -315,7 +315,7 @@ class Venue {
       ctx.fillStyle = ctx.strokeStyle = p.row === 0 ? tone(0.1) : p.row === 1 ? tone(0.045) : '#000';
       this.person(p, x, y);
     }
-    if (this.show) this.beams(g, s, floor, still, true);
+    this.beams(g, s, floor, still, true);
   }
 }
 
@@ -328,12 +328,12 @@ export class Scene {
   private hits: { x: number; born: number; bad: boolean }[] = [];
   private g: Geometry | null = null;
 
-  constructor(host: HTMLElement, private still: boolean, private show = false) {
+  constructor(host: HTMLElement, private still: boolean) {
     this.back.className = this.front.className = 'layer';
     for (const c of [this.back, this.front]) c.setAttribute('aria-hidden', 'true');
     host.prepend(this.back, this.front);
     this.vinyl = new Vinyl(this.front);
-    this.venue = new Venue(this.back, show);
+    this.venue = new Venue(this.back);
   }
 
   /** false: Kein WebGL, dann ist nur die flache Bahn sinnvoll */
@@ -354,7 +354,7 @@ export class Scene {
   draw(s: SceneState) {
     if (!this.g) return;
     this.venue.draw(this.g, s, this.still);
-    this.vinyl.draw(this.g, s, this.hits, performance.now(), this.show);
+    this.vinyl.draw(this.g, s, this.hits, performance.now());
   }
 
   dispose() {

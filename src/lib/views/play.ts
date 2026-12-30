@@ -35,7 +35,7 @@ export const playView: View = (root, app) => {
     const columns = chart.lanes.length;
 
     host.innerHTML = `
-      <div class="stage is-${a.settings.view === 'flach' ? 'flach' : 'platte'}" style="--n:${columns}">
+      <div class="stage is-${a.settings.view}" style="--n:${columns}">
         ${a.settings.view === 'flach' ? '<div class="tint"></div>' : ''}
         <header class="hud">
           <div class="hud-track" data-deck="1"></div>
@@ -73,7 +73,7 @@ export const playView: View = (root, app) => {
     const dots = rows.map((r) => $$('i', r));
     const waves = new Map<string, Waveform>();
     const highway = new Highway(canvas, chart, waves, quiet);
-    let scene: Scene | null = a.settings.view === 'flach' ? null : new Scene(stage, quiet, a.settings.view === 'show');
+    let scene: Scene | null = a.settings.view === 'flach' ? null : new Scene(stage, quiet);
     if (scene && !scene.ok) {
       scene.dispose(); // ohne WebGL bleibt die flache Bahn
       scene = null;

@@ -5,11 +5,8 @@ import type { Grade } from '../game/judge';
 import { SECTION_NAMES, type TrackInfo, type Waveform } from '../music/types';
 import { makeGeometry, polar, shade, type Geometry, type Plate } from './geometry';
 
-/**
- * "platte": Noten laufen in den Rillen einer drehenden Platte. "show": dasselbe mit tieferer Kamera,
- * Scheinwerfern und kräftigeren Treffern. "flach": gerade Bahn, maximal lesbar.
- */
-export type HighwayView = 'platte' | 'show' | 'flach';
+/** "platte": Noten laufen in den Rillen einer drehenden Platte. "flach": gerade Bahn, maximal lesbar. */
+export type HighwayView = 'platte' | 'flach';
 
 export interface HighwayState {
   beat: number;
@@ -53,9 +50,6 @@ export class Highway {
   private get flat() {
     return this.view === 'flach';
   }
-  private get show() {
-    return this.view === 'show';
-  }
   private get paper() {
     return this.flat ? '#fff' : '#000';
   }
@@ -79,7 +73,7 @@ export class Highway {
     const hit = h - bottom - (this.flat ? 46 : 40);
     this.plate = { left, width, hit, strip };
     // Hinter der Platte braucht die Crowd Platz
-    this.g = makeGeometry(w, h, hit, this.plate, top + (hit - top) * ((w < 720 ? 0.2 : 0.24) + (this.show ? 0.14 : 0)), this.show ? 0.5 : 0.75);
+    this.g = makeGeometry(w, h, hit, this.plate, top + (hit - top) * (w < 720 ? 0.34 : 0.38));
     return this.g;
   }
 
@@ -97,11 +91,11 @@ export class Highway {
     const x = this.laneX(lane);
     const { deck } = splitControl(lane);
     const color = deck ? this.color(deck, 0) : '#fff';
-    if (this.show) this.flashes.push({ lane, born: performance.now(), color });
-    const count = this.show ? 26 : 14;
+    this.flashes.push({ lane, born: performance.now(), color });
+    const count = 26;
     for (let i = 0; i < count; i++) {
       const angle = -Math.PI * (0.1 + (0.8 * i) / (count - 1));
-      const speed = (this.show ? 380 : 260) + ((i * 97) % 190);
+      const speed = 380 + ((i * 97) % 190);
       this.sparks.push({ x, y: this.plate.hit, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, born: performance.now(), color: i % 3 ? color : '#fff' });
     }
   }
@@ -270,7 +264,7 @@ export class Highway {
   private taps(width: number, beat: number) {
     const { ctx, chart, plate } = this;
     const half = this.flat ? 0.42 : 0.33;
-    const lift = this.flat ? 0 : Math.min(26, width * 0.22) * (this.show ? 1.5 : 1);
+    const lift = this.flat ? 0 : Math.min(39, width * 0.33);
     const visible = chart.taps.filter((t) => t.beat - beat < AHEAD - 0.4 && t.beat - beat > -BEHIND && !this.gone.has(`${t.lane}@${t.beat}`)).sort((a, b) => b.beat - a.beat);
     for (const t of visible) {
       const d = t.beat - beat;
@@ -292,13 +286,11 @@ export class Highway {
       this.polygon([[l, d - half, 0], [r, d - half, 0], [r, d - half, lift], [l, d - half, lift]], shade(color, 0.42));
       this.polygon([[l, d - half, 0], [l, d + half, 0], [l, d + half, lift], [l, d - half, lift]], shade(color, 0.62));
       this.polygon([[l, d - half, lift], [r, d - half, lift], [r, d + half, lift], [l, d + half, lift]], color);
-      if (this.show) {
-        // Helle Kante vorn, damit sich der Klotz auch in Bewegung vom Untergrund löst
-        this.trace([[l, d - half, lift], [r, d - half, lift]]);
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      }
+      // Helle Kante vorn, damit sich der Klotz auch in Bewegung vom Untergrund löst
+      this.trace([[l, d - half, lift], [r, d - half, lift]]);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
       const a = this.p(l, d, lift);
       const b = this.p(r, d, lift);
       const scale = Math.hypot(b[0] - a[0], b[1] - a[1]) / (r - l);

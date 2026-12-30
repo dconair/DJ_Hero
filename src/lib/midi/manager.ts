@@ -18,6 +18,8 @@ export class MidiManager {
   private decoder = new MidiDecoder();
   private timer: ReturnType<typeof setInterval> | undefined;
   private sysex = false;
+  /** Die letzten Rohdaten, für die Fehlersuche am echten Gerät */
+  readonly log: { time: number; bytes: number[]; known: boolean }[] = [];
 
   constructor(
     private onAction: (action: MidiAction, time: number) => void,
@@ -27,6 +29,35 @@ export class MidiManager {
   private set(status: MidiStatus) {
     this.status = status;
     this.onStatus(status);
+  }
+
+  /** War der Zugriff schon erlaubt, verbindet die App beim Öffnen ohne Nachfrage */
+  async resume() {
+    try {
+      const { state } = await navigator.permissions.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor);
+      if (state === 'granted') await this.connect();
+    } catch {
+      // Der Browser kennt die Abfrage nicht, dann bleibt es beim Knopf
+    }
+  }
+
+  /** Zusammenfassung zum Kopieren: Gerät, Ports und die letzten Nachrichten, gleiche Regler zusammengefasst */
+  describe(): string {
+    const hex = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
+    const ports = [...(this.access?.inputs.values() ?? [])].map((i) => `${i.name} (${i.manufacturer || 'ohne Hersteller'})`);
+    const seen = new Map<string, { count: number; first: number; last: number; min: number; max: number; known: boolean }>();
+    for (const { bytes: [status = 0, d1 = 0, d2 = 0], known, time } of this.log) {
+      const key = `${hex(status)} ${hex(d1)}`;
+      const s = seen.get(key) ?? { count: 0, first: time, last: time, min: d2, max: d2, known };
+      seen.set(key, { ...s, count: s.count + 1, last: time, min: Math.min(s.min, d2), max: Math.max(s.max, d2) });
+    }
+    return [
+      `Status: ${this.status.state}${this.status.state === 'verbunden' ? `, ${this.status.name}` : ''}`,
+      `Profil: ${this.profile?.id ?? 'keins'}, SysEx: ${this.sysex ? 'ja' : 'nein'}`,
+      `Ports: ${ports.join('; ') || 'keine'}`,
+      'Nachrichten (Status, Data1, Anzahl, Wertebereich):',
+      ...[...seen].map(([key, s]) => `${key}  x${s.count}  ${hex(s.min)}-${hex(s.max)}${s.known ? '' : '  unbekannt'}`),
+    ].join('\n');
   }
 
   async connect() {
@@ -61,7 +92,10 @@ export class MidiManager {
     if (!input) return this.set({ state: 'wartet' });
     this.output = outputs.find((o) => (profile ? profile.match.test(o.name ?? '') : o.name === input.name)) ?? null;
     input.onmidimessage = (e) => {
-      const action = e.data && this.decoder.decode(e.data);
+      if (!e.data) return;
+      const action = this.decoder.decode(e.data);
+      this.log.push({ time: e.timeStamp, bytes: [...e.data], known: !!action });
+      if (this.log.length > 400) this.log.shift();
       if (action) this.onAction(action, e.timeStamp);
     };
     this.set({ state: 'verbunden', name: profile?.name ?? input.name ?? 'Controller', model: profile?.id ?? null });
