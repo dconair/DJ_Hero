@@ -5,8 +5,11 @@ import type { Grade } from '../game/judge';
 import { SECTION_NAMES, type TrackInfo, type Waveform } from '../music/types';
 import { makeGeometry, polar, shade, type Geometry, type Plate } from './geometry';
 
-/** "platte": Noten laufen in den Rillen einer drehenden Platte. "flach": gerade Bahn, maximal lesbar. */
-export type HighwayView = 'platte' | 'flach';
+/**
+ * "platte": Noten laufen in den Rillen einer drehenden Platte. "show": dasselbe mit tieferer Kamera,
+ * Scheinwerfern und kräftigeren Treffern. "flach": gerade Bahn, maximal lesbar.
+ */
+export type HighwayView = 'platte' | 'show' | 'flach';
 
 export interface HighwayState {
   beat: number;
@@ -17,6 +20,7 @@ export interface HighwayState {
 }
 
 interface Popup { lane: ControlId; text: string; bad: boolean; born: number }
+interface Flash { lane: ControlId; born: number; color: string }
 interface Spark { x: number; y: number; vx: number; vy: number; born: number; color: string }
 
 const AHEAD = 17;
@@ -31,6 +35,8 @@ export class Highway {
   private top = 0;
   private popups: Popup[] = [];
   private sparks: Spark[] = [];
+  private flashes: Flash[] = [];
+  private gone = new Set<string>();
   view: HighwayView = 'platte';
   g: Geometry | null = null;
   plate: Plate & { hit: number } = { left: 0, width: 0, hit: 0, strip: 0 };
@@ -46,6 +52,9 @@ export class Highway {
 
   private get flat() {
     return this.view === 'flach';
+  }
+  private get show() {
+    return this.view === 'show';
   }
   private get paper() {
     return this.flat ? '#fff' : '#000';
@@ -70,7 +79,7 @@ export class Highway {
     const hit = h - bottom - (this.flat ? 46 : 40);
     this.plate = { left, width, hit, strip };
     // Hinter der Platte braucht die Crowd Platz
-    this.g = makeGeometry(w, h, hit, this.plate, top + (hit - top) * (w < 720 ? 0.2 : 0.24));
+    this.g = makeGeometry(w, h, hit, this.plate, top + (hit - top) * ((w < 720 ? 0.2 : 0.24) + (this.show ? 0.14 : 0)), this.show ? 0.5 : 0.75);
     return this.g;
   }
 
@@ -79,18 +88,27 @@ export class Highway {
     return this.plate.left + ((i + 0.5) * this.plate.width) / this.chart.lanes.length;
   }
 
-  popup(lane: ControlId, text: string, bad: boolean) {
+  /** Urteil anzeigen. `beat` ist die getroffene Note, sie verschwindet damit von der Bahn. */
+  popup(lane: ControlId, text: string, bad: boolean, beat?: number) {
+    if (!bad && beat !== undefined) this.gone.add(`${lane}@${beat}`);
     this.popups = this.popups.filter((p) => p.lane !== lane);
     this.popups.push({ lane, text, bad, born: performance.now() });
     if (bad || this.reduced || this.flat) return;
     const x = this.laneX(lane);
     const { deck } = splitControl(lane);
     const color = deck ? this.color(deck, 0) : '#fff';
-    for (let i = 0; i < 14; i++) {
-      const angle = -Math.PI * (0.12 + (0.76 * i) / 13);
-      const speed = 260 + ((i * 97) % 190);
+    if (this.show) this.flashes.push({ lane, born: performance.now(), color });
+    const count = this.show ? 26 : 14;
+    for (let i = 0; i < count; i++) {
+      const angle = -Math.PI * (0.1 + (0.8 * i) / (count - 1));
+      const speed = (this.show ? 380 : 260) + ((i * 97) % 190);
       this.sparks.push({ x, y: this.plate.hit, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, born: performance.now(), color: i % 3 ? color : '#fff' });
     }
+  }
+
+  /** Getroffene Noten wieder einblenden, für Wiederholungen */
+  reset() {
+    this.gone.clear();
   }
 
   /** Bahn-Koordinate in Bildpunkte. `d` sind Beats bis zur Trefferlinie, `lift` Höhe über der Platte. */
@@ -160,6 +178,7 @@ export class Highway {
     chart.lanes.forEach((lane, i) => {
       if (!isTapLane(lane)) this.path(lane, plate.left + i * laneWidth, laneWidth, state);
     });
+    this.drawFlashes(laneWidth);
     this.hitLine(state, laneWidth);
     this.tonearm(state);
     this.taps(laneWidth, beat);
@@ -251,8 +270,8 @@ export class Highway {
   private taps(width: number, beat: number) {
     const { ctx, chart, plate } = this;
     const half = this.flat ? 0.42 : 0.33;
-    const lift = this.flat ? 0 : Math.min(26, width * 0.22);
-    const visible = chart.taps.filter((t) => t.beat - beat < AHEAD - 0.4 && t.beat - beat > -BEHIND).sort((a, b) => b.beat - a.beat);
+    const lift = this.flat ? 0 : Math.min(26, width * 0.22) * (this.show ? 1.5 : 1);
+    const visible = chart.taps.filter((t) => t.beat - beat < AHEAD - 0.4 && t.beat - beat > -BEHIND && !this.gone.has(`${t.lane}@${t.beat}`)).sort((a, b) => b.beat - a.beat);
     for (const t of visible) {
       const d = t.beat - beat;
       const { deck, control } = splitControl(t.lane);
@@ -273,6 +292,13 @@ export class Highway {
       this.polygon([[l, d - half, 0], [r, d - half, 0], [r, d - half, lift], [l, d - half, lift]], shade(color, 0.42));
       this.polygon([[l, d - half, 0], [l, d + half, 0], [l, d + half, lift], [l, d - half, lift]], shade(color, 0.62));
       this.polygon([[l, d - half, lift], [r, d - half, lift], [r, d + half, lift], [l, d + half, lift]], color);
+      if (this.show) {
+        // Helle Kante vorn, damit sich der Klotz auch in Bewegung vom Untergrund löst
+        this.trace([[l, d - half, lift], [r, d - half, lift]]);
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
       const a = this.p(l, d, lift);
       const b = this.p(r, d, lift);
       const scale = Math.hypot(b[0] - a[0], b[1] - a[1]) / (r - l);
@@ -373,6 +399,19 @@ export class Highway {
       ctx.fillStyle = this.flat ? track.color : '#000';
       ctx.fillText(name, side < 0 ? 7 : 7 - wide, -3);
       ctx.restore();
+    }
+  }
+
+  /** Treffer leuchtet die ganze Bahn nach hinten aus */
+  private drawFlashes(width: number) {
+    const now = performance.now();
+    this.flashes = this.flashes.filter((f) => now - f.born < 420);
+    for (const f of this.flashes) {
+      const t = (now - f.born) / 420;
+      const x = this.plate.left + this.chart.lanes.indexOf(f.lane) * width;
+      this.ctx.globalAlpha = 0.75 * (1 - t) ** 2;
+      this.polygon([...this.arc(x, -BEHIND, 9), ...this.arc(x + width, 9, -BEHIND)], f.color);
+      this.ctx.globalAlpha = 1;
     }
   }
 

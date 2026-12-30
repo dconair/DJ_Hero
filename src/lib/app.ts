@@ -82,7 +82,7 @@ export class App {
   private route: Route | null = null;
 
   constructor(private root: HTMLElement) {
-    if (this.settings.view !== 'flach') this.settings.view = 'platte';
+    if (!['platte', 'show', 'flach'].includes(this.settings.view)) this.settings.view = 'platte';
     this.midi = new MidiManager(
       (action, time) => this.midiAction(action, time),
       (status) => {

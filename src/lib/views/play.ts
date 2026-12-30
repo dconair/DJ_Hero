@@ -35,7 +35,7 @@ export const playView: View = (root, app) => {
     const columns = chart.lanes.length;
 
     host.innerHTML = `
-      <div class="stage is-${a.settings.view}" style="--n:${columns}">
+      <div class="stage is-${a.settings.view === 'flach' ? 'flach' : 'platte'}" style="--n:${columns}">
         ${a.settings.view === 'flach' ? '<div class="tint"></div>' : ''}
         <header class="hud">
           <div class="hud-track" data-deck="1"></div>
@@ -73,13 +73,13 @@ export const playView: View = (root, app) => {
     const dots = rows.map((r) => $$('i', r));
     const waves = new Map<string, Waveform>();
     const highway = new Highway(canvas, chart, waves, quiet);
-    let scene: Scene | null = a.settings.view === 'platte' ? new Scene(stage, quiet) : null;
+    let scene: Scene | null = a.settings.view === 'flach' ? null : new Scene(stage, quiet, a.settings.view === 'show');
     if (scene && !scene.ok) {
       scene.dispose(); // ohne WebGL bleibt die flache Bahn
       scene = null;
       stage.className = 'stage is-flach';
     }
-    highway.view = scene ? 'platte' : 'flach';
+    highway.view = scene ? a.settings.view : 'flach';
     const feet = new Map(chart.lanes.map((l) => [l, $(`[data-lane="${l}"] .foot`, host)]));
     const shown = new Map<ControlId, number>();
 
@@ -97,7 +97,7 @@ export const playView: View = (root, app) => {
       const ms = e.offsetMs;
       const text = e.grade === 'perfekt' ? 'Perfekt' : ms === null ? (e.grade === 'daneben' ? (isTapLane(e.lane) ? 'Verpasst' : 'Daneben') : e.grade === 'gut' ? 'Gut' : 'Knapp') : e.grade === 'gut' ? 'Gut' : ms > 0 ? 'Zu spät' : 'Zu früh';
       const bad = e.grade === 'daneben' || e.grade === 'knapp';
-      highway.popup(e.lane, text, bad);
+      highway.popup(e.lane, text, bad, e.beat);
       scene?.hit(highway.laneX(e.lane), bad);
       if (e.lane.endsWith('.jog') && !bad) spinBack = performance.now();
       if (session && !a.demo) {

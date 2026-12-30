@@ -259,13 +259,17 @@ select { appearance: none; padding-right: 38px; background: #fff url("data:image
 /* Ansicht Platte: dunkler Raum, Licht kommt von den Tracks */
 .is-platte { background: #000; color: #fff; }
 .is-platte .hud-call { background: #000; color: #fff; }
-.is-platte .hud-track { justify-items: start; }
+/* Titel schweben an den Seiten, so bleibt die Leiste in der Mitte flach und die Crowd sichtbar */
+.is-platte .hud { grid-template-columns: minmax(0, var(--plate-width, 600px)); justify-content: center; }
+.is-platte .hud-call { min-height: 60px; padding-bottom: 2px; }
+.is-platte .hud-track { position: absolute; top: 0; left: 0; justify-items: start; }
+.is-platte .hud-track[data-deck="2"] { left: auto; right: 0; }
 .is-platte .hud-track[data-deck="2"] { justify-items: end; }
 .is-platte .hud-track strong { background: var(--a); color: #000; padding: 7px 10px 5px; }
 .is-platte .hud-track[data-deck="2"] strong { background: var(--b); }
 .is-platte .hud-track span { background: #000; padding: 3px 10px; }
 .is-platte .hud-call.is-now { background: #fff; color: #000; }
-.is-platte .phase { background: #000; border: 0; padding-bottom: 12px; }
+.is-platte .phase { background: #000; border: 0; padding-bottom: 9px; }
 .is-platte .dots i { background: #4d4d4d; }
 .is-platte .dots i:nth-child(4n+1) { outline-color: #fff; }
 .is-platte .dots .is-past, .is-platte .dots .is-now { background: #fff; }
@@ -287,6 +291,8 @@ select { appearance: none; padding-right: 38px; background: #fff url("data:image
   .hud-call { grid-column: 1 / -1; grid-row: 2; min-height: 58px; padding: 8px 14px; }
   .hud-track { padding: 8px 14px; }
   .phase { width: 100%; padding-inline: 10px; }
+  .is-platte .hud { grid-template-columns: 1fr 1fr; }
+  .is-platte .hud-track { position: static; }
   .lanes { top: 140px; }
   .stage { --foot: 104px; }
   .foot { flex-direction: column; gap: 6px; text-align: center; font-size: 13.5px; padding: 6px 3px; }

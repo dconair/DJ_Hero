@@ -24,12 +24,12 @@ export interface Geometry {
 
 export interface Plate { left: number; width: number; strip: number }
 
-export function makeGeometry(w: number, h: number, hit: number, plate: Plate, top: number): Geometry {
+export function makeGeometry(w: number, h: number, hit: number, plate: Plate, top: number, lens = 0.75): Geometry {
   // Bahnen und beide Wellenformen liegen zwischen Label und Plattenrand
   const band = plate.width + plate.strip * 2;
   const radius = band / 0.605;
   const inner = radius * 0.365;
-  const f = radius * 0.75;
+  const f = radius * lens; // kleiner = weitwinkliger, mehr Tiefe
   const wanted = Math.max(0.24, Math.min(0.6, (hit - top) / radius));
   let low = 0.4;
   let high = 1.35;

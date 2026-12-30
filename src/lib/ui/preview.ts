@@ -29,7 +29,10 @@ export function preview(host: HTMLElement, chart: Chart, waves: Map<string, Wave
 
   const draw = () => {
     const beat = begin + (still ? 6 : (((performance.now() - start) / 1000) * chart.tempo[0]!.bpm) / 60 % length);
-    if (beat < begin + 0.5) done.clear();
+    if (beat < begin + 0.5 && done.size) {
+      done.clear();
+      highway.reset();
+    }
     const values: Partial<Record<ControlId, number>> = {};
     for (const lane of new Set([...chart.lanes, ...(Object.keys(chart.start) as ControlId[])])) values[lane] = targetAt(chart, lane, beat);
     const on = (deck: DeckId) => {
@@ -43,7 +46,7 @@ export function preview(host: HTMLElement, chart: Chart, waves: Map<string, Wave
     for (const tap of chart.taps) {
       if (tap.beat > beat || tap.beat < beat - 0.5 || done.has(tap.id)) continue;
       done.add(tap.id);
-      highway.popup(tap.lane, 'Perfekt', false);
+      highway.popup(tap.lane, 'Perfekt', false, tap.beat);
       scene.hit(highway.laneX(tap.lane), false);
     }
     const parts = ([1, 2] as const).map((deck) => ({ seg: segmentAt(chart, deck, beat), tb: trackBeats[deck] }));
